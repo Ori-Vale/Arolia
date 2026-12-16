@@ -1,0 +1,206 @@
+/* ===============================================================================================
+ * Arolia 视觉语义令牌 (tokens.css)
+ * ===============================================================================================
+ * 职责：集中定义浅色与深色主题下的表面层级、文字阶梯、同心圆角、排版尺度与物理动效。
+ * 边界：业务组件与编辑器样式只消费这里的变量，不散落零散色值或像素常量。
+ */
+
+:root {
+  /* 字体栈：正文优先系统清晰无衬线，等宽字体把 Menlo 置前以保证框线字符对齐 */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+  --font-mono: "Menlo", "SF Mono", ui-monospace, Monaco, "Cascadia Mono", Consolas, monospace;
+  --font-reading-sans: var(--font-sans);
+  --font-reading-serif: "New York", "Songti SC", "STSong", Georgia, "Times New Roman", serif;
+  --font-reading-mono: var(--font-mono);
+
+  /* 同心圆角阶梯：外层容器圆角 = 内层控件圆角 + 内边距（7px + 2px = 9px） */
+  --radius-xs: 5px;
+  --radius-sm: 7px;
+  --radius-md: 9px;
+  --radius-tooltip: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+
+  /* 默认阅读排版指标（可在设置中实时覆写） */
+  --reading-font-family: var(--font-reading-sans);
+  --reading-font-size: 16px;
+  --reading-line-height: 1.75;
+  --reading-letter-spacing: 0em;
+  --reading-max-width: 760px;
+
+  /* 壳体固定尺寸 */
+  --tabbar-height: 44px;
+  --pathbar-height: 28px;
+
+  /* 两级动效节拍：默认标准（120ms / 180ms），可通过 data-motion 切为减弱 (0ms) 或灵动 */
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  --motion-spring: cubic-bezier(0.2, 0, 0, 1);
+  --motion-micro-duration: 120ms;
+  --motion-panel-duration: 180ms;
+  --motion-micro: var(--motion-micro-duration) var(--motion-ease);
+  --motion-panel: var(--motion-panel-duration) var(--motion-spring);
+  --motion-panel-ease: var(--motion-panel-duration) var(--motion-ease);
+  --motion-dialog-scale: 0.985;
+  --motion-outline-offset: 10px;
+  --motion-mode-offset: 2px;
+  --motion-menu-offset: -6px;
+  --motion-menu-scale: 0.965;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --surface-canvas: #ffffff;
+  --surface-chrome-translucent: rgba(255, 255, 255, 0.88);
+  --surface-elevated: #ffffff;
+  --surface-sidebar: #f7f7f8;
+  --surface-nav-active: rgba(0, 0, 0, 0.065);
+  --surface-scrim: rgba(0, 0, 0, 0.20);
+  --surface-tab-active: rgba(0, 0, 0, 0.055);
+  --surface-segment-track: rgba(0, 0, 0, 0.045);
+  --surface-segment-active: #ffffff;
+  --surface-code-inline: rgba(15, 23, 42, 0.055);
+  --surface-code-block: #f8f9fa;
+  --surface-code-badge: #ffffff;
+  --surface-table-header: #f7f8fa;
+  --surface-hover: rgba(0, 0, 0, 0.042);
+  --surface-active-press: rgba(0, 0, 0, 0.075);
+  --surface-selection: rgba(0, 102, 204, 0.15);
+
+  --border-hairline: rgba(0, 0, 0, 0.075);
+  --border-subtle: rgba(0, 0, 0, 0.12);
+  --border-quote: rgba(0, 0, 0, 0.14);
+  --outline-guide: rgba(0, 0, 0, 0.14);
+
+  --danger-text: #c92a2a;
+  --danger-surface-hover: rgba(207, 46, 46, 0.14);
+
+  --text-primary: #1d1d1f;
+  --text-secondary: #515154;
+  --text-muted: #86868b;
+  --text-accent: #0066cc;
+  --caret-color: #6e6e76;
+
+  --scrollbar-thumb: rgba(0, 0, 0, 0.18);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.30);
+
+  --toggle-off: rgba(0, 0, 0, 0.14);
+  --toggle-on: #0066cc;
+
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.09), 0 1px 4px rgba(0, 0, 0, 0.04);
+  --shadow-dialog:
+    0 24px 64px rgba(0, 0, 0, 0.16),
+    0 8px 20px rgba(0, 0, 0, 0.08),
+    0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  --shadow-segment: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-canvas: #161618;
+  --surface-chrome-translucent: rgba(22, 22, 24, 0.88);
+  --surface-elevated: #242428;
+  --surface-sidebar: #1c1c1f;
+  --surface-nav-active: rgba(255, 255, 255, 0.09);
+  --surface-scrim: rgba(0, 0, 0, 0.48);
+  --surface-tab-active: rgba(255, 255, 255, 0.09);
+  --surface-segment-track: rgba(255, 255, 255, 0.07);
+  --surface-segment-active: rgba(255, 255, 255, 0.14);
+  --surface-code-inline: rgba(255, 255, 255, 0.085);
+  --surface-code-block: #1c1c20;
+  --surface-code-badge: #2b2b31;
+  --surface-table-header: #1d1d21;
+  --surface-hover: rgba(255, 255, 255, 0.06);
+  --surface-active-press: rgba(255, 255, 255, 0.10);
+  --surface-selection: rgba(100, 168, 255, 0.24);
+
+  --border-hairline: rgba(255, 255, 255, 0.085);
+  --border-subtle: rgba(255, 255, 255, 0.15);
+  --border-quote: rgba(255, 255, 255, 0.18);
+  --outline-guide: rgba(255, 255, 255, 0.18);
+
+  --danger-text: #ff6961;
+  --danger-surface-hover: rgba(255, 105, 97, 0.21);
+
+  --text-primary: rgba(255, 255, 255, 0.92);
+  --text-secondary: rgba(255, 255, 255, 0.68);
+  --text-muted: rgba(255, 255, 255, 0.44);
+  --text-accent: #64a8ff;
+  --caret-color: #a1a1aa;
+
+  --scrollbar-thumb: rgba(255, 255, 255, 0.18);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.30);
+
+  --toggle-off: rgba(255, 255, 255, 0.18);
+  --toggle-on: #0a84ff;
+
+  --shadow-popover: 0 16px 38px rgba(0, 0, 0, 0.48), 0 1px 4px rgba(0, 0, 0, 0.28);
+  --shadow-dialog:
+    0 28px 72px rgba(0, 0, 0, 0.62),
+    0 10px 24px rgba(0, 0, 0, 0.36),
+    0 0 0 0.5px rgba(255, 255, 255, 0.10);
+  --shadow-segment: 0 1px 2px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+}
+
+:root[data-motion="lively"] {
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --motion-micro-duration: 170ms;
+  --motion-panel-duration: 300ms;
+  --motion-dialog-scale: 0.97;
+  --motion-outline-offset: 16px;
+  --motion-mode-offset: 4px;
+  --motion-menu-offset: -10px;
+  --motion-menu-scale: 0.94;
+}
+
+:root[data-motion="reduced"] {
+  --motion-micro-duration: 0ms;
+  --motion-panel-duration: 0ms;
+  --motion-dialog-scale: 1;
+  --motion-outline-offset: 0px;
+  --motion-mode-offset: 0px;
+  --motion-menu-offset: 0px;
+  --motion-menu-scale: 1;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-theme="light"] {
+    --surface-chrome-translucent: #ffffff;
+  }
+
+  :root[data-theme="dark"] {
+    --surface-chrome-translucent: #161618;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+}
+
+::selection {
+  background: var(--surface-selection);
+}

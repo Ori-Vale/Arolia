@@ -1,0 +1,21 @@
+[package]
+name = "arolia"
+version = "0.1.0"
+description = "A calm, local-first Markdown reader and editor."
+authors = ["Ori Vale"]
+license = "Apache-2.0"
+edition = "2021"
+
+[lib]
+name = "arolia_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
