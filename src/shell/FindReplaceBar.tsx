@@ -6,8 +6,8 @@
 
 import { useEffect, useRef } from "react";
 import { ChevronDown, ChevronRight, ChevronUp, X } from "lucide-react";
-import type { SearchMatchSummary } from "../editor/search";
-import type { Messages } from "../localization/messages";
+import type { SearchMatchSummary } from "../editor/findReplace";
+import type { Messages } from "../localization/locale";
 import { getMotionDurationMs, useAnimatedPresence, type ResolvedMotion } from "../visual/motion";
 import { Tooltip } from "./Tooltip";
 

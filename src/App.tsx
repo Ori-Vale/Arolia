@@ -15,7 +15,7 @@ import {
   saveMarkdownDialog,
   writeMarkdownFile,
   type FileSignature,
-} from "./bridge/documents";
+} from "./bridge/files";
 import {
   loadAppConfig,
   loadReadingState,
@@ -38,19 +38,19 @@ import {
   syncAppMenu,
   takePendingOpenFiles,
   type MenuAction,
-} from "./bridge/system";
+} from "./bridge/platform";
 import { extractOutline, type OutlineItem } from "./editor/outline";
-import type { EditorSearchHandle, SearchMatchSummary } from "./editor/search";
-import { RichEditor } from "./editor/RichEditor";
+import type { EditorSearchHandle, SearchMatchSummary } from "./editor/findReplace";
+import { TypesetEditor } from "./editor/TypesetEditor";
 import { SourceEditor } from "./editor/SourceEditor";
 import { analyzeWordCount } from "./editor/wordCount";
 import {
   formatErrorDetail,
   getMessages,
+  getWelcomeMarkdown,
   resolveLocale,
   type LanguagePreference,
-} from "./localization/messages";
-import { getWelcomeMarkdown } from "./localization/welcome";
+} from "./localization/locale";
 import { OutlinePopover } from "./shell/OutlinePopover";
 import { PathBar } from "./shell/PathBar";
 import {
@@ -265,7 +265,7 @@ export function App() {
     buildUntitledTab(messages.welcomeTabTitle, "", true),
   ]);
   const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
-  const [editMode, setEditMode] = useState<EditMode>("rich");
+  const [editMode, setEditMode] = useState<EditMode>("typeset");
   const [isScrolled, setIsScrolled] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [activeHeadingIndex, setActiveHeadingIndex] = useState<number | null>(null);
@@ -502,7 +502,7 @@ export function App() {
             loadedPrefs
           );
           setPreferences(loadedPrefs);
-          setEditMode(cfg.session.editMode === "source" ? "source" : "rich");
+          setEditMode(cfg.session.editMode === "source" ? "source" : "typeset");
           setOutlineOpen(Boolean(cfg.session.outlineOpen));
         }
 
@@ -1458,7 +1458,7 @@ export function App() {
       setActiveHeadingIndex(item.headingIndex);
       scrollSeqRef.current += 1;
       const seq = scrollSeqRef.current;
-      if (editMode === "rich") {
+      if (editMode === "typeset") {
         setScrollToHeading({ headingIndex: item.headingIndex, seq });
       } else {
         setScrollToLine({ line: item.lineNumber, seq });
@@ -1537,7 +1537,7 @@ export function App() {
         setFindFocusSeq((seq) => seq + 1);
         break;
       case "toggle_mode":
-        setEditMode((prev) => (prev === "rich" ? "source" : "rich"));
+        setEditMode((prev) => (prev === "typeset" ? "source" : "typeset"));
         break;
       case "toggle_outline":
         setOutlineOpen((prev) => !prev);
@@ -1849,8 +1849,8 @@ export function App() {
         )}
 
         <div key={editMode} className="arolia-editor-stage">
-          {editMode === "rich" ? (
-            <RichEditor
+          {editMode === "typeset" ? (
+            <TypesetEditor
               key={
                 activeTab.isWelcome && !activeTab.isWelcomeEdited
                   ? `${activeTab.id}-rich-${locale}`

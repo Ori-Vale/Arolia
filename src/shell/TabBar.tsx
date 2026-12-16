@@ -6,11 +6,11 @@
 
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { List, Plus, Settings, X } from "lucide-react";
-import type { Messages } from "../localization/messages";
+import type { Messages } from "../localization/locale";
 import { SegmentedControl } from "./SegmentedControl";
 import { Tooltip } from "./Tooltip";
 
-export type EditMode = "rich" | "source";
+export type EditMode = "typeset" | "source";
 
 export interface TabSummary {
   id: string;
@@ -336,7 +336,7 @@ export function TabBar({
           compact
           value={editMode}
           options={[
-            { value: "rich", label: messages.modeRich },
+            { value: "typeset", label: messages.modeTypeset },
             { value: "source", label: messages.modeSource },
           ]}
           onChange={onChangeMode}

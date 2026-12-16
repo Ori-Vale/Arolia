@@ -6,8 +6,8 @@
 
 import { useMemo } from "react";
 import { X } from "lucide-react";
-import { computeConflictDiff } from "../editor/diff";
-import type { Messages } from "../localization/messages";
+import { computeConflictDiff } from "../editor/conflictDiff";
+import type { Messages } from "../localization/locale";
 import { getMotionDurationMs, useAnimatedPresence, type ResolvedMotion } from "../visual/motion";
 
 export interface ConflictDiffDialogProps {

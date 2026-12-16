@@ -2,12 +2,12 @@
 // Arolia 桌面功能入口 (lib)
 // ===============================================================================================
 // 职责：启动桌面窗口、恢复上次窗口尺寸与位置、创建系统菜单并向界面暴露本地文件与配置命令。
-// 边界：这里只连接各业务模块与窗口生命周期；具体文件与配置处理下沉到 documents 与 settings。
+// 边界：这里只连接各业务模块与窗口生命周期；具体文件与配置处理下沉到 files 与 settings。
 
-mod documents;
+mod files;
 mod settings;
 
-use documents::{
+use files::{
     inspect_markdown_file, is_supported_markdown, open_external_url, read_markdown_file,
     resolve_relative_path, reveal_in_finder, write_markdown_file, SUPPORTED_MARKDOWN_EXTENSIONS,
 };

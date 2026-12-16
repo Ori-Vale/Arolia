@@ -1,5 +1,5 @@
 // ===============================================================================================
-// Markdown 文件读写与路径处理 (documents)
+// Markdown 文件读写与路径处理 (files)
 // ===============================================================================================
 // 职责：检查 Markdown 文件名、读取和保存文件，并整理界面显示的文件路径、外链与访达定位。
 // 边界：直接操作用户磁盘上的普通文件，不建立文档库或额外索引。
@@ -29,7 +29,7 @@ pub struct FileSignature {
 /// 读取文件后交给界面的内容和路径信息。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct DocumentPayload {
+pub struct FilePayload {
     pub path: String,               // 文件在磁盘上的完整路径
     pub file_name: String,          // 文件名（含扩展名）
     pub path_segments: Vec<String>, // 供底部静默路径栏展示的层级片段
@@ -120,9 +120,9 @@ pub fn split_path_segments(path: &Path) -> Vec<String> {
 /// 从磁盘读取指定路径的 Markdown 文件。
 ///
 /// [path] 目标文件的绝对路径或可解析路径。
-/// 返回包含正文与路径分段的 [DocumentPayload]；若扩展名不受支持或文件无法以 UTF-8 读取，返回错误信息。
+/// 返回包含正文与路径分段的 [FilePayload]；若扩展名不受支持或文件无法以 UTF-8 读取，返回错误信息。
 #[tauri::command]
-pub fn read_markdown_file(path: String) -> Result<DocumentPayload, String> {
+pub fn read_markdown_file(path: String) -> Result<FilePayload, String> {
     let target = PathBuf::from(&path);
     if !is_supported_markdown(&target) {
         return Err(
@@ -143,7 +143,7 @@ pub fn read_markdown_file(path: String) -> Result<DocumentPayload, String> {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Untitled.md".to_string());
 
-    Ok(DocumentPayload {
+    Ok(FilePayload {
         path: canonical.to_string_lossy().into_owned(),
         file_name,
         path_segments: split_path_segments(&canonical),

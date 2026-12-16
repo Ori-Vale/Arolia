@@ -6,7 +6,7 @@
 
 import { X } from "lucide-react";
 import type { OutlineItem } from "../editor/outline";
-import type { Messages } from "../localization/messages";
+import type { Messages } from "../localization/locale";
 
 export interface OutlinePopoverProps {
   open: boolean;

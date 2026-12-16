@@ -1,12 +1,12 @@
 // ===============================================================================================
-// Markdown 文档与本地资源桥接 (bridge/documents)
+// Markdown 文件与本地资源桥接 (bridge/files)
 // ===============================================================================================
 // 职责：封装 Markdown 文件读写、系统打开/保存文件对话框，以及相对资源路径解析。
 // 边界：不管理多标签状态、系统菜单或 `config.json` 配置读写。
 
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
-import { isTauriRuntime } from "./system";
+import { isTauriRuntime } from "./platform";
 
 export const MARKDOWN_EXTENSIONS = ["md", "markdown", "mdown", "mkd", "mkdn"] as const;
 export const MARKDOWN_FILE_PATTERN = /\.(md|markdown|mdown|mkd|mkdn)$/i;
@@ -17,7 +17,7 @@ export interface FileSignature {
   len: number | null;
 }
 
-export interface DocumentPayload {
+export interface FilePayload {
   path: string;
   fileName: string;
   pathSegments: string[];
@@ -58,8 +58,8 @@ export async function saveMarkdownDialog(defaultName: string): Promise<string | 
 }
 
 /// 调用 Rust 读取指定路径的 Markdown 文件。
-export async function readMarkdownFile(path: string): Promise<DocumentPayload> {
-  return invoke<DocumentPayload>("read_markdown_file", { path });
+export async function readMarkdownFile(path: string): Promise<FilePayload> {
+  return invoke<FilePayload>("read_markdown_file", { path });
 }
 
 /// 调用 Rust 将正文内容写入指定磁盘路径，并返回落盘后的文件签名。

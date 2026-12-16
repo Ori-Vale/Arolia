@@ -142,7 +142,7 @@ pub struct SessionSettings {
 impl Default for SessionSettings {
     fn default() -> Self {
         Self {
-            edit_mode: "rich".to_string(),
+            edit_mode: "typeset".to_string(),
             outline_open: false,
             last_open_files: Vec::new(),
             last_active_file: None,
@@ -271,6 +271,11 @@ pub fn normalize_config(mut config: AppConfig) -> AppConfig {
         "off" | "1s" | "3s" | "5s"
     ) {
         config.general.auto_save_delay = "3s".to_string();
+    }
+
+    // 排版模式旧值 "rich" 迁移为 "typeset"，非法值回退排版模式，与前端 EditMode 联合类型保持一致
+    if !matches!(config.session.edit_mode.as_str(), "typeset" | "source") {
+        config.session.edit_mode = "typeset".to_string();
     }
 
     config.session.recent_files = normalize_recent_files(config.session.recent_files);

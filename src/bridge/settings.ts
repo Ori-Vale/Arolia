@@ -5,7 +5,7 @@
 // 边界：只承载偏好设置、排版指标与会话元数据，不存储未保存草稿正文。
 
 import { invoke } from "@tauri-apps/api/core";
-import { isTauriRuntime } from "./system";
+import { isTauriRuntime } from "./platform";
 
 export interface WindowBounds {
   width: number;
@@ -48,7 +48,7 @@ export interface BottomBarSettings {
 }
 
 export interface SessionSettings {
-  editMode: "rich" | "source";
+  editMode: "typeset" | "source";
   outlineOpen: boolean;
   lastOpenFiles: string[];
   lastActiveFile: string | null;

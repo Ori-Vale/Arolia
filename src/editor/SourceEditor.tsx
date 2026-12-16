@@ -27,7 +27,7 @@ import {
   type SearchMatchSummary,
   type SearchQueryState,
   type TextMatchRange,
-} from "./search";
+} from "./findReplace";
 
 export interface SourceEditorProps {
   initialContent: string;

@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import type { AutoSaveDelay, LinkOpenMode, MotionPreset } from "../bridge/settings";
-import type { LanguagePreference, Messages } from "../localization/messages";
+import type { LanguagePreference, Messages } from "../localization/locale";
 import { getMotionDurationMs, useAnimatedPresence, type ResolvedMotion } from "../visual/motion";
 import { SegmentedControl } from "./SegmentedControl";
 import { Tooltip } from "./Tooltip";

@@ -1,5 +1,5 @@
 // ===============================================================================================
-// Milkdown 所见即所得编辑器 (editor/RichEditor)
+// Milkdown 所见即所得编辑器 (editor/TypesetEditor)
 // ===============================================================================================
 // 职责：挂载基于 ProseMirror 的 GFM 排版编辑器，支持阅读同时直接修改、同步源码与常驻代码块顶栏。
 // 边界：不持有文件保存或标签状态，通过 `onChange` 向上回传最新 Markdown 字符串。
@@ -30,10 +30,10 @@ import {
   MARKDOWN_FILE_PATTERN,
   resolveRelativePath,
   toLocalAssetUrl,
-} from "../bridge/documents";
+} from "../bridge/files";
 import type { LinkOpenMode } from "../bridge/settings";
-import { openExternalUrl } from "../bridge/system";
-import type { Messages } from "../localization/messages";
+import { openExternalUrl } from "../bridge/platform";
+import type { Messages } from "../localization/locale";
 import {
   TOOLTIP_SHOW_DELAY_MS,
   TooltipBubble,
@@ -46,9 +46,9 @@ import {
   type SearchMatchSummary,
   type SearchQueryState,
   type TextMatchRange,
-} from "./search";
+} from "./findReplace";
 
-export interface RichEditorProps {
+export interface TypesetEditorProps {
   initialContent: string;
   initialScrollRatio?: number;
   scrollToHeading: { headingIndex: number; seq: number } | null;
@@ -845,7 +845,7 @@ function createSearchHighlightPlugin(
   });
 }
 
-export function RichEditor({
+export function TypesetEditor({
   initialContent,
   initialScrollRatio = 0,
   scrollToHeading,
@@ -863,7 +863,7 @@ export function RichEditor({
   onScrollChange,
   onScrollRatioChange,
   onChange,
-}: RichEditorProps) {
+}: TypesetEditorProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
