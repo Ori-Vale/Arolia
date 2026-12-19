@@ -100,11 +100,12 @@ export function FindReplaceBar({
             aria-expanded={showReplace}
             onClick={onToggleReplace}
           >
-            {showReplace ? (
-              <ChevronDown size={13} strokeWidth={2} />
-            ) : (
-              <ChevronRight size={13} strokeWidth={2} />
-            )}
+            <ChevronRight
+              size={13}
+              strokeWidth={2}
+              className="arolia-findbar-chevron"
+              data-expanded={showReplace}
+            />
           </button>
         </Tooltip>
 
@@ -189,47 +190,56 @@ export function FindReplaceBar({
         </button>
       </div>
 
-      {showReplace && (
-        <div className="arolia-findbar-row arolia-findbar-replace-row">
-          <span className="arolia-findbar-spacer" aria-hidden="true" />
-          <input
-            ref={replaceInputRef}
-            type="text"
-            className="arolia-findbar-input"
-            value={replaceText}
-            placeholder={messages.replacePlaceholder}
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(event) => onReplaceTextChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                onClose();
-              } else if (event.key === "Enter") {
-                event.preventDefault();
-                onReplaceCurrent();
-              }
-            }}
-          />
-          <button
-            type="button"
-            className="arolia-findbar-action-btn"
-            disabled={!hasMatches}
-            onClick={onReplaceCurrent}
-          >
-            {messages.replaceOneBtn}
-          </button>
-          <button
-            type="button"
-            className="arolia-findbar-action-btn"
-            disabled={!hasMatches}
-            onClick={onReplaceAll}
-          >
-            {messages.replaceAllBtn}
-          </button>
+      <div
+        className="arolia-findbar-replace-wrap"
+        data-open={showReplace}
+        aria-hidden={!showReplace}
+      >
+        <div className="arolia-findbar-replace-inner">
+          <div className="arolia-findbar-row arolia-findbar-replace-row">
+            <span className="arolia-findbar-spacer" aria-hidden="true" />
+            <input
+              ref={replaceInputRef}
+              type="text"
+              className="arolia-findbar-input"
+              value={replaceText}
+              placeholder={messages.replacePlaceholder}
+              spellCheck={false}
+              autoComplete="off"
+              tabIndex={showReplace ? undefined : -1}
+              onChange={(event) => onReplaceTextChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onClose();
+                } else if (event.key === "Enter") {
+                  event.preventDefault();
+                  onReplaceCurrent();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="arolia-findbar-action-btn"
+              disabled={!hasMatches}
+              tabIndex={showReplace ? undefined : -1}
+              onClick={onReplaceCurrent}
+            >
+              {messages.replaceOneBtn}
+            </button>
+            <button
+              type="button"
+              className="arolia-findbar-action-btn"
+              disabled={!hasMatches}
+              tabIndex={showReplace ? undefined : -1}
+              onClick={onReplaceAll}
+            >
+              {messages.replaceAllBtn}
+            </button>
+          </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }

@@ -32,6 +32,7 @@ import {
 export interface SourceEditorProps {
   initialContent: string;
   initialScrollRatio?: number;
+  isActive?: boolean;
   showLineNumbers: boolean;
   readOnly?: boolean;
   scrollToLine: { line: number; seq: number } | null;
@@ -134,6 +135,7 @@ const aroliaHighlight = HighlightStyle.define([
 export function SourceEditor({
   initialContent,
   initialScrollRatio = 0,
+  isActive = true,
   showLineNumbers,
   readOnly = false,
   scrollToLine,
@@ -150,6 +152,11 @@ export function SourceEditor({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const lineNumberCompartmentRef = useRef(new Compartment());
+  const isActiveRef = useRef(isActive);
+  isActiveRef.current = isActive;
+  const restoredInitialScrollRef = useRef(!(initialScrollRatio > 0));
+  const lastKnownScrollTopRef = useRef(0);
+  const handleScrollRef = useRef<(() => void) | null>(null);
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
   const onChangeRef = useRef(onChange);
@@ -228,7 +235,6 @@ export function SourceEditor({
 
     let pendingChangeTimer: number | null = null;
     let hasPendingChange = false;
-    let restoredInitialScroll = !(initialScrollRatio > 0);
     let restoreRafId = 0;
 
     const state = EditorState.create({
@@ -277,8 +283,12 @@ export function SourceEditor({
     syncSearchMatches(view, { preferCursor: true, scrollIntoView: false });
 
     const handleScroll = () => {
+      if (!isActiveRef.current) {
+        return;
+      }
+      lastKnownScrollTopRef.current = view.scrollDOM.scrollTop;
       onScrollChangeRef.current(view.scrollDOM.scrollTop > 4);
-      if (restoredInitialScroll) {
+      if (restoredInitialScrollRef.current) {
         const maxScroll = view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight;
         const ratio =
           maxScroll > 1 ? Math.max(0, Math.min(1, view.scrollDOM.scrollTop / maxScroll)) : 0;
@@ -301,21 +311,25 @@ export function SourceEditor({
       }
       onActiveHeadingChangeRef.current(activeIndex);
     };
+    handleScrollRef.current = handleScroll;
     handleScroll();
     view.scrollDOM.addEventListener("scroll", handleScroll, { passive: true });
-    if (initialScrollRatio > 0) {
+    if (initialScrollRatio > 0 && isActiveRef.current) {
       restoreRafId = window.requestAnimationFrame(() => {
         restoreRafId = 0;
         const maxScroll = view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight;
         if (maxScroll > 1) {
-          view.scrollDOM.scrollTop = Math.round(maxScroll * Math.min(1, initialScrollRatio));
+          const targetTop = Math.round(maxScroll * Math.min(1, initialScrollRatio));
+          view.scrollDOM.scrollTop = targetTop;
+          lastKnownScrollTopRef.current = targetTop;
         }
-        restoredInitialScroll = true;
+        restoredInitialScrollRef.current = true;
         handleScroll();
       });
     }
 
     return () => {
+      handleScrollRef.current = null;
       if (restoreRafId !== 0) {
         window.cancelAnimationFrame(restoreRafId);
       }
@@ -349,6 +363,38 @@ export function SourceEditor({
     });
   }, [showLineNumbers]);
 
+  // 多标签保活切换：恢复展示后刷新 CodeMirror 行测量与滚动定位
+  useEffect(() => {
+    if (!isActive) {
+      return;
+    }
+    const view = viewRef.current;
+    if (!view) {
+      return;
+    }
+    view.requestMeasure();
+    const rafId = window.requestAnimationFrame(() => {
+      if (!restoredInitialScrollRef.current && initialScrollRatio > 0) {
+        const maxScroll = view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight;
+        if (maxScroll > 1) {
+          const targetTop = Math.round(maxScroll * Math.min(1, initialScrollRatio));
+          view.scrollDOM.scrollTop = targetTop;
+          lastKnownScrollTopRef.current = targetTop;
+        }
+        restoredInitialScrollRef.current = true;
+      } else if (
+        lastKnownScrollTopRef.current > 0 &&
+        view.scrollDOM.scrollTop !== lastKnownScrollTopRef.current
+      ) {
+        view.scrollDOM.scrollTop = lastKnownScrollTopRef.current;
+      }
+      handleScrollRef.current?.();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+    // initialScrollRatio 仅作为未完成首次恢复的标签切入时的兜底初值
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isActive]);
+
   // 同步外部传入的查找关键词与大小写开关
   useEffect(() => {
     const view = viewRef.current;
@@ -374,7 +420,7 @@ export function SourceEditor({
       syncSearchMatches(view, { nextActiveIndex: base + delta, scrollIntoView: true });
     };
 
-    searchHandleRef.current = {
+    const handle: EditorSearchHandle = {
       findNext: () => stepMatch(1),
       findPrev: () => stepMatch(-1),
       replaceCurrent: (replacement: string) => {
@@ -409,8 +455,11 @@ export function SourceEditor({
         syncSearchMatches(view);
       },
     };
+    searchHandleRef.current = handle;
     return () => {
-      searchHandleRef.current = null;
+      if (searchHandleRef.current === handle) {
+        searchHandleRef.current = null;
+      }
     };
   }, [searchHandleRef]);
 

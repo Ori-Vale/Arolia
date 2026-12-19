@@ -5,17 +5,57 @@
 // 边界：直接操作用户磁盘上的普通文件，不建立文档库或额外索引。
 
 use serde::Serialize;
+use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Manager, State};
 
 /// 限制相对路径最多向上跳出的目录层级，既支持常见 `../assets` 资源，也阻断任意越界探测。
 const MAX_RELATIVE_PARENT_STEPS: usize = 3;
 
+/// 未经过可信入口打开的路径在读取/写入命令中的统一报错文案，前端按关键词做本地化映射。
+const ERR_NOT_OPENED: &str =
+    "File was not opened through Arolia. Open it via the file dialog, drag and drop, or system file association first.";
+
 static ATOMIC_WRITE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// 本次会话中经可信入口打开过的文件路径集合，充当读写命令的信任白名单。
+///
+/// 只有原生文件对话框、另存为对话框、系统文件关联、窗口拖放、启动恢复与相对链接解析
+/// 这六类路径来源会进入集合；命令层据此拒绝渲染内容凭空构造的路径，
+/// 防止脚本借 IPC 读写任意磁盘文件。
+#[derive(Default)]
+pub struct OpenedPaths(pub Mutex<HashSet<PathBuf>>);
+
+impl OpenedPaths {
+    /// 把路径登记为已打开；同时收录原始形式与规范化形式，规避 Windows `\\?\` 前缀造成的比对差异。
+    pub fn register(&self, path: &Path) {
+        if let Ok(mut guard) = self.0.lock() {
+            guard.insert(path.to_path_buf());
+            if let Ok(canonical) = fs::canonicalize(path) {
+                guard.insert(canonical);
+            }
+        }
+    }
+
+    /// 判断路径是否由可信入口打开过；两种形式任一命中即放行，锁中毒时保守拒绝。
+    pub fn contains(&self, path: &Path) -> bool {
+        let Ok(guard) = self.0.lock() else {
+            return false;
+        };
+        if guard.contains(path) {
+            return true;
+        }
+        fs::canonicalize(path)
+            .map(|canonical| guard.contains(&canonical))
+            .unwrap_or(false)
+    }
+}
 
 /// 磁盘文件的轻量元数据签名，用于检测外部修改或删除而不必频繁读取全文。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -67,9 +107,19 @@ pub fn inspect_file_signature(path: &Path) -> FileSignature {
 }
 
 /// 供前端定时或回焦时轻量探测外部文件变动。
+///
+/// 未经过可信入口打开的路径按「文件不存在」安静处理，既不破坏前端轮询契约也不泄露磁盘信息。
 #[tauri::command]
-pub fn inspect_markdown_file(path: String) -> FileSignature {
-    inspect_file_signature(Path::new(&path))
+pub fn inspect_markdown_file(path: String, opened: State<'_, OpenedPaths>) -> FileSignature {
+    let target = Path::new(&path);
+    if !opened.contains(target) {
+        return FileSignature {
+            exists: false,
+            modified_ms: None,
+            len: None,
+        };
+    }
+    inspect_file_signature(target)
 }
 
 /// 受支持的 Markdown 文件扩展名（包含常见主后缀与早年通用别名）。
@@ -121,8 +171,21 @@ pub fn split_path_segments(path: &Path) -> Vec<String> {
 ///
 /// [path] 目标文件的绝对路径或可解析路径。
 /// 返回包含正文与路径分段的 [FilePayload]；若扩展名不受支持或文件无法以 UTF-8 读取，返回错误信息。
+///
+/// 命令层先校验路径由可信入口打开过，再转调纯实现；纯实现独立出来便于单元测试。
 #[tauri::command]
-pub fn read_markdown_file(path: String) -> Result<FilePayload, String> {
+pub fn read_markdown_file(
+    path: String,
+    opened: State<'_, OpenedPaths>,
+) -> Result<FilePayload, String> {
+    if !opened.contains(Path::new(&path)) {
+        return Err(ERR_NOT_OPENED.to_string());
+    }
+    read_markdown_file_inner(path)
+}
+
+/// 读取的纯实现：只关心磁盘读取本身，不含信任校验。
+fn read_markdown_file_inner(path: String) -> Result<FilePayload, String> {
     let target = PathBuf::from(&path);
     if !is_supported_markdown(&target) {
         return Err(
@@ -157,8 +220,22 @@ pub fn read_markdown_file(path: String) -> Result<FilePayload, String> {
 ///
 /// 先把内容写进同一文件夹里的临时文件并刷盘，再用它原子替换原文件；
 /// 任何一步失败都会清理临时文件并报错，绝不回退直接截断覆盖原稿。
+///
+/// 命令层先校验路径由可信入口打开过，再转调纯实现；纯实现独立出来便于单元测试。
 #[tauri::command]
-pub fn write_markdown_file(path: String, content: String) -> Result<FileSignature, String> {
+pub fn write_markdown_file(
+    path: String,
+    content: String,
+    opened: State<'_, OpenedPaths>,
+) -> Result<FileSignature, String> {
+    if !opened.contains(Path::new(&path)) {
+        return Err(ERR_NOT_OPENED.to_string());
+    }
+    write_markdown_file_inner(path, content)
+}
+
+/// 写回的纯实现：只关心原子落盘本身，不含信任校验。
+fn write_markdown_file_inner(path: String, content: String) -> Result<FileSignature, String> {
     let target = PathBuf::from(&path);
     if !is_supported_markdown(&target) {
         return Err(
@@ -268,10 +345,36 @@ pub fn open_external_url(url: String) -> Result<(), String> {
 /// 将 Markdown 内的相对资源或文档路径解析为磁盘上的规范绝对路径。
 ///
 /// 会自动剥离 URL 中的 `#锚点` 与 `?参数` 并解码 `%20` 等路径转义；
-/// 拒绝绝对路径与过深 `../` 越界跳出，若目标非文件或不存在则安静返回 `Ok(None)`。
+/// 拒绝绝对路径、Windows 带根/带盘符路径与过深 `../` 越界跳出，
+/// 若目标非文件或不存在则安静返回 `Ok(None)`。
+///
+/// 校验通过后会把目标登记为已打开路径并加入 asset 协议白名单：
+/// 前者让正文里的相对 `.md` 链接能经正常读取流程在新标签打开，
+/// 后者让该文件（如图片）可以被 WebView 加载，而未通过校验的文件永远无法被 asset 协议触及。
 #[tauri::command]
-pub fn resolve_relative_path(base_file: String, relative: String) -> Result<Option<String>, String> {
-    let without_fragment = relative.split('#').next().unwrap_or(&relative);
+pub fn resolve_relative_path(
+    app: AppHandle,
+    opened: State<'_, OpenedPaths>,
+    base_file: String,
+    relative: String,
+) -> Result<Option<String>, String> {
+    let resolved = resolve_relative_path_inner(&base_file, &relative)?;
+    let Some(canonical) = resolved else {
+        return Ok(None);
+    };
+
+    opened.register(&canonical);
+    let _ = app.asset_protocol_scope().allow_file(&canonical);
+
+    Ok(Some(canonical.to_string_lossy().into_owned()))
+}
+
+/// 相对路径解析的纯实现：只做校验与拼接，不含信任登记与 asset 白名单写入。
+fn resolve_relative_path_inner(
+    base_file: &str,
+    relative: &str,
+) -> Result<Option<PathBuf>, String> {
+    let without_fragment = relative.split('#').next().unwrap_or(relative);
     let clean_rel = without_fragment
         .split('?')
         .next()
@@ -288,6 +391,15 @@ pub fn resolve_relative_path(base_file: String, relative: String) -> Result<Opti
         return Ok(None);
     }
 
+    // Windows 下 `\rooted`、`C:drive-relative` 这类带根或带盘符但 is_absolute() 为假的形式，
+    // join 时会整体替换基准路径逃出文档目录，这里按路径组件直接拒绝
+    if rel_path
+        .components()
+        .any(|component| matches!(component, Component::RootDir | Component::Prefix(_)))
+    {
+        return Ok(None);
+    }
+
     let parent_steps = rel_path
         .components()
         .filter(|component| matches!(component, Component::ParentDir))
@@ -296,7 +408,7 @@ pub fn resolve_relative_path(base_file: String, relative: String) -> Result<Opti
         return Ok(None);
     }
 
-    let base_path = Path::new(&base_file);
+    let base_path = Path::new(base_file);
     let Some(parent) = base_path.parent() else {
         return Ok(None);
     };
@@ -311,7 +423,7 @@ pub fn resolve_relative_path(base_file: String, relative: String) -> Result<Opti
         return Ok(None);
     }
 
-    Ok(Some(canonical.to_string_lossy().into_owned()))
+    Ok(Some(canonical))
 }
 
 /// 在系统文件管理器中定位并选中指定文件（macOS 为访达）。
@@ -373,8 +485,8 @@ mod tests {
         let path_str = test_path.to_string_lossy().into_owned();
         let body = "# Title\n\nHello Arolia.\n".to_string();
 
-        write_markdown_file(path_str.clone(), body.clone()).expect("write should succeed");
-        let loaded = read_markdown_file(path_str).expect("read should succeed");
+        write_markdown_file_inner(path_str.clone(), body.clone()).expect("write should succeed");
+        let loaded = read_markdown_file_inner(path_str).expect("read should succeed");
 
         assert_eq!(loaded.content, body);
         assert!(loaded.file_name.ends_with(".md"));
@@ -406,9 +518,9 @@ mod tests {
         fs::write(&base_doc, "# README").expect("write base");
         fs::write(&target_doc, "Apache").expect("write target");
 
-        let resolved = resolve_relative_path(
-            base_doc.to_string_lossy().into_owned(),
-            "./LICENSE#section-1".to_string(),
+        let resolved = resolve_relative_path_inner(
+            &base_doc.to_string_lossy(),
+            "./LICENSE#section-1",
         )
         .expect("resolve should succeed");
 
@@ -434,8 +546,8 @@ mod tests {
         let test_path = std::env::temp_dir().join(format!("arolia_bom_test_{}.md", unique));
         fs::write(&test_path, "\u{feff}# Heading\n\nBody").expect("write bom file");
 
-        let loaded =
-            read_markdown_file(test_path.to_string_lossy().into_owned()).expect("read bom file");
+        let loaded = read_markdown_file_inner(test_path.to_string_lossy().into_owned())
+            .expect("read bom file");
         assert_eq!(loaded.content, "# Heading\n\nBody");
 
         let _ = fs::remove_file(&test_path);
@@ -455,21 +567,60 @@ mod tests {
         fs::write(&base_doc, "# Note").expect("write base");
         fs::write(&target_doc, "# Top").expect("write top");
 
-        let abs_res = resolve_relative_path(
-            base_doc.to_string_lossy().into_owned(),
-            target_doc.to_string_lossy().into_owned(),
+        let abs_res = resolve_relative_path_inner(
+            &base_doc.to_string_lossy(),
+            &target_doc.to_string_lossy(),
         )
         .expect("absolute path should not error");
         assert!(abs_res.is_none());
 
-        let deep_res = resolve_relative_path(
-            base_doc.to_string_lossy().into_owned(),
-            "../../../../top.md".to_string(),
+        let deep_res = resolve_relative_path_inner(
+            &base_doc.to_string_lossy(),
+            "../../../../top.md",
         )
         .expect("deep traversal should not error");
         assert!(deep_res.is_none());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rejects_windows_rooted_and_drive_relative_paths() {
+        // Windows 语义下 `\rooted` 与 `C:drive-relative` 的 is_absolute() 为假，
+        // join 却会整体替换基准路径逃出文档目录；守卫必须在拼接前拦下
+        let base = "C:\\docs\\note.md";
+        for evil in [
+            "\\Windows\\win.ini",
+            "C:Windows\\win.ini",
+            "\\\\localhost\\c$\\Windows\\win.ini",
+            "\\\\?\\C:\\Windows\\win.ini",
+        ] {
+            let resolved =
+                resolve_relative_path_inner(base, evil).expect("guard should not error");
+            assert!(resolved.is_none(), "should reject {evil}");
+        }
+    }
+
+    #[test]
+    fn registers_and_matches_opened_paths() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock should be after epoch")
+            .as_nanos();
+        let test_path = std::env::temp_dir().join(format!("arolia_open_test_{}.md", unique));
+        fs::write(&test_path, "# Opened").expect("write test file");
+
+        let opened = OpenedPaths::default();
+        assert!(!opened.contains(&test_path));
+
+        opened.register(&test_path);
+        assert!(opened.contains(&test_path));
+        // 规范化形式与原始形式都能命中，覆盖 Windows `\\?\` 前缀差异
+        let canonical = fs::canonicalize(&test_path).expect("canonicalize");
+        assert!(opened.contains(&canonical));
+
+        let _ = fs::remove_file(&test_path);
     }
 
     #[test]
@@ -485,7 +636,7 @@ mod tests {
         assert!(missing.modified_ms.is_none());
         assert!(missing.len.is_none());
 
-        let saved_sig = write_markdown_file(
+        let saved_sig = write_markdown_file_inner(
             test_path.to_string_lossy().into_owned(),
             "# First".to_string(),
         )
@@ -493,7 +644,7 @@ mod tests {
         assert!(saved_sig.exists);
         assert_eq!(saved_sig.len, Some(7));
 
-        let updated_sig = write_markdown_file(
+        let updated_sig = write_markdown_file_inner(
             test_path.to_string_lossy().into_owned(),
             "# First\nMore content".to_string(),
         )

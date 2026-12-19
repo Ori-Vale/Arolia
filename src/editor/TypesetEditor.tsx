@@ -51,6 +51,7 @@ import {
 export interface TypesetEditorProps {
   initialContent: string;
   initialScrollRatio?: number;
+  isActive?: boolean;
   scrollToHeading: { headingIndex: number; seq: number } | null;
   autoFocus?: boolean;
   readOnly?: boolean;
@@ -848,6 +849,7 @@ function createSearchHighlightPlugin(
 export function TypesetEditor({
   initialContent,
   initialScrollRatio = 0,
+  isActive = true,
   scrollToHeading,
   autoFocus = false,
   readOnly = false,
@@ -874,9 +876,13 @@ export function TypesetEditor({
   const tooltipTimerRef = useRef<number | null>(null);
   const tooltipTargetRef = useRef<HTMLElement | null>(null);
   const restoredInitialScrollRef = useRef(!(initialScrollRatio > 0));
+  const lastKnownScrollTopRef = useRef(0);
+  const syncScrollRef = useRef<(() => void) | null>(null);
   const [isEmpty, setIsEmpty] = useState(() => initialContent.trim().length === 0);
   const [editorTooltip, setEditorTooltip] = useState<EditorTooltipState | null>(null);
 
+  const isActiveRef = useRef(isActive);
+  isActiveRef.current = isActive;
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
   const onChangeRef = useRef(onChange);
@@ -1017,7 +1023,7 @@ export function TypesetEditor({
             onSearchSummaryChangeRef.current?.({ total: 0, activeIndex: -1 });
           }
         });
-        if (initialScrollRatio > 0) {
+        if (initialScrollRatio > 0 && isActiveRef.current) {
           restoreRafId = window.requestAnimationFrame(() => {
             restoreRafId = 0;
             const viewport = viewportRef.current;
@@ -1027,7 +1033,9 @@ export function TypesetEditor({
             }
             const maxScroll = viewport.scrollHeight - viewport.clientHeight;
             if (maxScroll > 1) {
-              viewport.scrollTop = Math.round(maxScroll * Math.min(1, initialScrollRatio));
+              const targetTop = Math.round(maxScroll * Math.min(1, initialScrollRatio));
+              viewport.scrollTop = targetTop;
+              lastKnownScrollTopRef.current = targetTop;
             }
             restoredInitialScrollRef.current = true;
             viewport.dispatchEvent(new Event("scroll"));
@@ -1075,6 +1083,10 @@ export function TypesetEditor({
     let rafId = 0;
     const syncScroll = () => {
       rafId = 0;
+      if (!isActiveRef.current) {
+        return;
+      }
+      lastKnownScrollTopRef.current = viewport.scrollTop;
       onScrollChangeRef.current(viewport.scrollTop > 4);
       if (restoredInitialScrollRef.current) {
         const maxScroll = viewport.scrollHeight - viewport.clientHeight;
@@ -1102,6 +1114,7 @@ export function TypesetEditor({
       }
       onActiveHeadingChangeRef.current(activeIndex);
     };
+    syncScrollRef.current = syncScroll;
 
     const handleScroll = () => {
       if (tooltipTimerRef.current !== null) {
@@ -1118,12 +1131,70 @@ export function TypesetEditor({
     syncScroll();
     viewport.addEventListener("scroll", handleScroll, { passive: true });
     return () => {
+      syncScrollRef.current = null;
       viewport.removeEventListener("scroll", handleScroll);
       if (rafId !== 0) {
         window.cancelAnimationFrame(rafId);
       }
     };
   }, []);
+
+  // 多标签保活切换：失焦隐藏 tooltip/光标，回切时恢复滚动定位并同步大纲高亮与匹配计数
+  useEffect(() => {
+    if (!isActive) {
+      if (tooltipTimerRef.current !== null) {
+        window.clearTimeout(tooltipTimerRef.current);
+        tooltipTimerRef.current = null;
+      }
+      tooltipTargetRef.current = null;
+      setEditorTooltip(null);
+      if (caretRef.current) {
+        caretRef.current.dataset.visible = "false";
+      }
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      const viewport = viewportRef.current;
+      if (viewport) {
+        if (!restoredInitialScrollRef.current && initialScrollRatio > 0) {
+          const maxScroll = viewport.scrollHeight - viewport.clientHeight;
+          if (maxScroll > 1) {
+            const targetTop = Math.round(maxScroll * Math.min(1, initialScrollRatio));
+            viewport.scrollTop = targetTop;
+            lastKnownScrollTopRef.current = targetTop;
+          }
+          restoredInitialScrollRef.current = true;
+        } else if (
+          lastKnownScrollTopRef.current > 0 &&
+          viewport.scrollTop !== lastKnownScrollTopRef.current
+        ) {
+          viewport.scrollTop = lastKnownScrollTopRef.current;
+        }
+      }
+      syncScrollRef.current?.();
+      const editor = editorRef.current;
+      const query = searchQueryRef.current.query;
+      if (editor && query) {
+        try {
+          editor.action((ctx) => {
+            const view = ctx.get(editorViewCtx);
+            const pluginState = searchHighlightPluginKey.getState(view.state);
+            if (pluginState) {
+              onSearchSummaryChangeRef.current?.({
+                total: pluginState.matches.length,
+                activeIndex: pluginState.activeIndex,
+              });
+            }
+          });
+        } catch {
+          // 编辑器尚未就绪时跳过
+        }
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+    // initialScrollRatio 仅作为未完成首次恢复的标签切入时的兜底初值
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isActive]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -1199,7 +1270,7 @@ export function TypesetEditor({
       });
     };
 
-    searchHandleRef.current = {
+    const handle: EditorSearchHandle = {
       findNext: () => stepMatch(1),
       findPrev: () => stepMatch(-1),
       replaceCurrent: (replacement: string) => {
@@ -1249,8 +1320,11 @@ export function TypesetEditor({
         });
       },
     };
+    searchHandleRef.current = handle;
     return () => {
-      searchHandleRef.current = null;
+      if (searchHandleRef.current === handle) {
+        searchHandleRef.current = null;
+      }
     };
   }, [searchHandleRef]);
 

@@ -36,6 +36,7 @@ export const enMessages: Messages = {
   errorUnsupportedFile: "Only .md, .markdown, .mdown, .mkd, and .mkdn files are supported.",
   errorFileNotFound: "The file no longer exists or was moved.",
   errorPermissionDenied: "Permission denied.",
+  errorUnopenedFile: "This file was not opened through Arolia. Open it via the file dialog, drag and drop, or system file association first.",
   savedToast: "Saved",
   copyPathTooltip: "Copy file path",
   copiedPathToast: "Path copied",

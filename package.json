@@ -27,7 +27,6 @@
     "@milkdown/preset-gfm": "^7.6.0",
     "@milkdown/prose": "^7.6.0",
     "@tauri-apps/api": "^2.2.0",
-    "@tauri-apps/plugin-dialog": "^2.2.0",
     "dompurify": "^3.5.1",
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",

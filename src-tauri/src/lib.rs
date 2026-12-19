@@ -9,7 +9,8 @@ mod settings;
 
 use files::{
     inspect_markdown_file, is_supported_markdown, open_external_url, read_markdown_file,
-    resolve_relative_path, reveal_in_finder, write_markdown_file, SUPPORTED_MARKDOWN_EXTENSIONS,
+    resolve_relative_path, reveal_in_finder, write_markdown_file, OpenedPaths,
+    SUPPORTED_MARKDOWN_EXTENSIONS,
 };
 use settings::{
     config_file_path, load_app_config, load_config_from_path, load_reading_state, save_app_config,
@@ -17,7 +18,7 @@ use settings::{
     DEFAULT_WINDOW_WIDTH, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
 };
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -25,7 +26,7 @@ use tauri::menu::{
     AboutMetadata, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder,
 };
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WindowEvent,
+    AppHandle, DragDropEvent, Emitter, LogicalPosition, LogicalSize, Manager, State, WindowEvent,
 };
 use tauri_plugin_dialog::DialogExt;
 
@@ -341,6 +342,13 @@ fn restore_main_window(app: &AppHandle, saved: &WindowBounds) {
                     }
                 }
             }
+            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+                // 拖放路径属可信入口：在事件分发链上同步登记，前端收到拖放事件发起读取前集合已就绪
+                let opened = app_handle.state::<OpenedPaths>();
+                for path in paths {
+                    opened.register(path);
+                }
+            }
             _ => {}
         }
     });
@@ -369,15 +377,16 @@ fn show_main_window(app: AppHandle, shown: State<'_, WindowShown>) {
 }
 
 /// 打开 Markdown 文件选择器：主窗口可见时挂在其下方作为 sheet；主窗口藏在程序坞时走独立模态面板，避免 macOS 强行顶出隐藏窗口。
+///
+/// 选中的路径登记为已打开，读取命令据此放行。
 #[tauri::command]
 async fn pick_markdown_files(app: AppHandle) -> Vec<String> {
     let visible_window = app
         .get_webview_window("main")
         .filter(|win| win.is_visible().unwrap_or(false));
 
-    if let Some(window) = visible_window {
-        return app
-            .dialog()
+    let picked: Vec<PathBuf> = if let Some(window) = visible_window {
+        app.dialog()
             .file()
             .add_filter("Markdown", SUPPORTED_MARKDOWN_EXTENSIONS)
             .set_parent(&window)
@@ -385,17 +394,50 @@ async fn pick_markdown_files(app: AppHandle) -> Vec<String> {
             .unwrap_or_default()
             .into_iter()
             .filter_map(|file_path| file_path.into_path().ok())
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect();
-    }
+            .collect()
+    } else {
+        rfd::FileDialog::new()
+            .add_filter("Markdown", SUPPORTED_MARKDOWN_EXTENSIONS)
+            .pick_files()
+            .unwrap_or_default()
+    };
 
-    rfd::FileDialog::new()
-        .add_filter("Markdown", SUPPORTED_MARKDOWN_EXTENSIONS)
-        .pick_files()
-        .unwrap_or_default()
+    let opened = app.state::<OpenedPaths>();
+    picked.iter().for_each(|path| opened.register(path));
+
+    picked
         .into_iter()
         .map(|path| path.to_string_lossy().into_owned())
         .collect()
+}
+
+/// 打开「另存为」对话框：主窗口可见时挂在其下方作为 sheet，主窗口藏在程序坞时走独立模态面板。
+///
+/// 用户选定的保存路径登记为已打开，写回命令据此放行；取消时返回 `None`。
+#[tauri::command]
+async fn save_markdown_dialog(app: AppHandle, default_name: String) -> Option<String> {
+    let visible_window = app
+        .get_webview_window("main")
+        .filter(|win| win.is_visible().unwrap_or(false));
+
+    let chosen: Option<PathBuf> = if let Some(window) = visible_window {
+        app.dialog()
+            .file()
+            .set_file_name(&default_name)
+            .add_filter("Markdown", SUPPORTED_MARKDOWN_EXTENSIONS)
+            .set_parent(&window)
+            .blocking_save_file()
+            .and_then(|file_path| file_path.into_path().ok())
+    } else {
+        rfd::FileDialog::new()
+            .set_file_name(&default_name)
+            .add_filter("Markdown", SUPPORTED_MARKDOWN_EXTENSIONS)
+            .save_file()
+    };
+
+    let chosen = chosen?;
+    app.state::<OpenedPaths>().register(&chosen);
+    Some(chosen.to_string_lossy().into_owned())
 }
 
 /// 由前端在监听就绪后领走冷启动暂存的外部打开路径，并标记此后可直接通过事件推送文件。
@@ -447,6 +489,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(LiveWindowBounds(Mutex::new(WindowBounds::default())))
         .manage(WindowShown(AtomicBool::new(false)))
+        .manage(OpenedPaths::default())
         .manage(OpenFileQueue(Mutex::new(OpenFileQueueState {
             frontend_ready: false,
             pending_paths: startup_paths,
@@ -458,6 +501,19 @@ pub fn run() {
 
             if let Ok(mut live) = app.state::<LiveWindowBounds>().0.lock() {
                 *live = initial_config.window.clone();
+            }
+
+            // 启动恢复标签与冷启动关联文件都来自配置或系统事件，属可信入口，统一登记为已打开
+            {
+                let opened = app.state::<OpenedPaths>();
+                for path in &initial_config.session.last_open_files {
+                    opened.register(Path::new(path));
+                }
+                if let Ok(queue) = app.state::<OpenFileQueue>().0.lock() {
+                    for path in queue.pending_paths.iter() {
+                        opened.register(Path::new(path));
+                    }
+                }
             }
 
             let is_zh = resolve_initial_is_zh(&initial_config.general.language);
@@ -485,6 +541,7 @@ pub fn run() {
             show_main_window,
             hide_main_window,
             pick_markdown_files,
+            save_markdown_dialog,
             take_pending_open_files,
             confirm_app_exit
         ])
@@ -513,6 +570,14 @@ pub fn run() {
                 if paths.is_empty() {
                     return;
                 }
+
+                // 系统文件关联属可信入口，先登记再排队，前端领走读取前集合已就绪
+                if let Some(opened) = app_handle.try_state::<OpenedPaths>() {
+                    for path in &paths {
+                        opened.register(Path::new(path));
+                    }
+                }
+
                 let Some(queue) = app_handle.try_state::<OpenFileQueue>() else {
                     return;
                 };

@@ -36,6 +36,7 @@ export const zhCnMessages: Messages = {
   errorUnsupportedFile: "仅支持打开 .md、.markdown、.mdown、.mkd 或 .mkdn 文件",
   errorFileNotFound: "文件已不存在或已被移动",
   errorPermissionDenied: "没有访问该文件的权限",
+  errorUnopenedFile: "该文件未通过 Arolia 打开，请先用「打开」或拖放方式打开",
   savedToast: "已保存",
   copyPathTooltip: "复制文件路径",
   copiedPathToast: "已复制路径",

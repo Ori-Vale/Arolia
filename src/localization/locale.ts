@@ -36,6 +36,7 @@ export interface Messages {
   errorUnsupportedFile: string;
   errorFileNotFound: string;
   errorPermissionDenied: string;
+  errorUnopenedFile: string;
   savedToast: string;
   copyPathTooltip: string;
   copiedPathToast: string;
@@ -161,6 +162,9 @@ export function formatErrorDetail(rawError: unknown, messages: Messages): string
   }
   if (lower.includes("permission denied")) {
     return messages.errorPermissionDenied;
+  }
+  if (lower.includes("not opened through arolia")) {
+    return messages.errorUnopenedFile;
   }
   return text;
 }

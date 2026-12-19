@@ -16,6 +16,7 @@ export interface TabSummary {
   id: string;
   fileName: string;
   isDirty: boolean;
+  hasExternalAlert?: boolean;
   isClosing?: boolean;
 }
 
@@ -296,7 +297,13 @@ export function TabBar({
               }}
               onMouseUp={(event) => handleMouseUpTab(event, tab.id, tab.isClosing)}
             >
-              {tab.isDirty && <span className="arolia-tab-dirty-dot" aria-hidden="true" />}
+              {(tab.isDirty || tab.hasExternalAlert) && (
+                <span
+                  className="arolia-tab-dirty-dot"
+                  data-alert={tab.hasExternalAlert || undefined}
+                  aria-hidden="true"
+                />
+              )}
               <span className="arolia-tab-title">{tab.fileName}</span>
               <Tooltip content={messages.closeTabTooltip} side="bottom">
                 <button

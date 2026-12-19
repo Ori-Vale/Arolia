@@ -81,6 +81,7 @@ interface TabDocument {
   externalStatus?: "conflict" | "deleted" | null;
   externalDiskContent?: string | null;
   externalDiskSignature?: FileSignature | null;
+  externalDeletedDismissed?: boolean;
   contentRevision?: number;
 }
 
@@ -98,6 +99,8 @@ const SHORTCUT_DEDUP_MS = 80;
 const CONFIG_SAVE_DEBOUNCE_MS = 220;
 const READING_STATE_SAVE_DEBOUNCE_MS = 600;
 const EXTERNAL_POLL_INTERVAL_MS = 2000;
+const EMPTY_SEARCH_QUERY = { query: "", caseSensitive: false } as const;
+const NOOP_CALLBACK = () => {};
 
 const AUTO_SAVE_DELAY_MS: Record<AutoSaveDelay, number | null> = {
   off: null,
@@ -320,6 +323,10 @@ export function App() {
   const activeTabIdRef = useRef<string>(activeTabId);
   activeTabIdRef.current = activeTabId;
   const editorSearchHandleRef = useRef<EditorSearchHandle | null>(null);
+  const lastExternalBannerRef = useRef<{
+    tab: TabDocument;
+    status: "conflict" | "deleted";
+  } | null>(null);
 
   const showToast = useCallback((text: string) => {
     setToast(text);
@@ -791,11 +798,19 @@ export function App() {
     return clearPendingConfigSave;
   }, [buildConfigSnapshot, clearPendingConfigSave]);
 
-  // 切换标签或编辑模式时重置滚动状态与大纲高亮
+  // 切换编辑模式时重置滚动状态与大纲高亮；切换标签由保活编辑器主动同步状态
   useEffect(() => {
     setIsScrolled(false);
     setActiveHeadingIndex(null);
-  }, [activeTab.id, editMode]);
+  }, [editMode]);
+
+  useEffect(() => {
+    if (!findOpen || !findQuery) {
+      setFindSummary((prev) =>
+        prev.total === 0 && prev.activeIndex === -1 ? prev : { total: 0, activeIndex: -1 }
+      );
+    }
+  }, [activeTab.id, findOpen, findQuery]);
 
   const outlineItems = useMemo(() => extractOutline(activeContent), [activeContent]);
 
@@ -805,22 +820,19 @@ export function App() {
     setPreferences((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  const updateActiveContent = useCallback(
-    (nextContent: string) => {
-      setTabs((prev) =>
-        prev.map((tab) =>
-          tab.id === activeTab.id
-            ? {
-                ...tab,
-                content: nextContent,
-                isWelcomeEdited: tab.isWelcome ? true : tab.isWelcomeEdited,
-              }
-            : tab
-        )
-      );
-    },
-    [activeTab.id]
-  );
+  const updateTabContent = useCallback((tabId: string, nextContent: string) => {
+    setTabs((prev) =>
+      prev.map((tab) =>
+        tab.id === tabId
+          ? {
+              ...tab,
+              content: nextContent,
+              isWelcomeEdited: tab.isWelcome ? true : tab.isWelcomeEdited,
+            }
+          : tab
+      )
+    );
+  }, []);
 
   const recordRecentFile = useCallback((filePath: string) => {
     setRecentFiles((prev) => normalizeRecentList([filePath, ...prev]));
@@ -985,6 +997,7 @@ export function App() {
                   externalStatus: null,
                   externalDiskContent: null,
                   externalDiskSignature: null,
+                  externalDeletedDismissed: false,
                 }
               : item
           )
@@ -1029,6 +1042,7 @@ export function App() {
       !tab.path ||
       tab.isWelcome ||
       tab.externalStatus ||
+      tab.externalDeletedDismissed ||
       tab.content === tab.savedContent ||
       savingTabIdsRef.current.has(tab.id) ||
       closingTabIdsRef.current.includes(tab.id)
@@ -1065,6 +1079,7 @@ export function App() {
       !activeTab.path ||
       activeTab.isWelcome ||
       activeTab.externalStatus ||
+      activeTab.externalDeletedDismissed ||
       activeTab.content === activeTab.savedContent
     ) {
       return;
@@ -1077,6 +1092,7 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [
     activeTab.content,
+    activeTab.externalDeletedDismissed,
     activeTab.externalStatus,
     activeTab.id,
     activeTab.isWelcome,
@@ -1118,6 +1134,9 @@ export function App() {
         return;
       }
       if (!sig.exists) {
+        if (latest.externalDeletedDismissed) {
+          return;
+        }
         if (latest.externalStatus !== "deleted") {
           setTabs((prev) =>
             prev.map((item) =>
@@ -1136,7 +1155,11 @@ export function App() {
         return;
       }
 
-      if (signaturesEqual(latest.diskSignature, sig) && latest.externalStatus !== "deleted") {
+      if (
+        signaturesEqual(latest.diskSignature, sig) &&
+        latest.externalStatus !== "deleted" &&
+        !latest.externalDeletedDismissed
+      ) {
         return;
       }
 
@@ -1165,6 +1188,7 @@ export function App() {
                   externalStatus: null,
                   externalDiskContent: null,
                   externalDiskSignature: null,
+                  externalDeletedDismissed: false,
                 }
               : item
           )
@@ -1185,6 +1209,7 @@ export function App() {
                   externalStatus: null,
                   externalDiskContent: null,
                   externalDiskSignature: null,
+                  externalDeletedDismissed: false,
                   contentRevision: (item.contentRevision ?? 0) + 1,
                 }
               : item
@@ -1203,6 +1228,7 @@ export function App() {
                 externalStatus: "conflict",
                 externalDiskContent: diskDoc.content,
                 externalDiskSignature: freshSig,
+                externalDeletedDismissed: false,
               }
             : item
         )
@@ -1260,6 +1286,7 @@ export function App() {
                   externalStatus: null,
                   externalDiskContent: null,
                   externalDiskSignature: null,
+                  externalDeletedDismissed: false,
                   contentRevision: (item.contentRevision ?? 0) + 1,
                 }
               : item
@@ -1287,6 +1314,23 @@ export function App() {
       )
     );
     setConflictDiffTabId(null);
+  }, []);
+
+  /// 外部文件被删除时点「忽略」，在文件重新出现或重新保存前不再重复弹出提醒。
+  const handleDismissExternalDeleted = useCallback((tabId: string) => {
+    setTabs((prev) =>
+      prev.map((item) =>
+        item.id === tabId
+          ? {
+              ...item,
+              externalStatus: null,
+              externalDiskContent: null,
+              externalDiskSignature: null,
+              externalDeletedDismissed: true,
+            }
+          : item
+      )
+    );
   }, []);
 
   const finishAppExit = useCallback(
@@ -1517,7 +1561,11 @@ export function App() {
         void handleOpenFiles();
         break;
       case "save":
-        void saveTab(activeTab, false);
+        if (activeTab.externalStatus === "conflict") {
+          setConflictDiffTabId(activeTab.id);
+        } else {
+          void saveTab(activeTab, false);
+        }
         break;
       case "save_as":
         void saveTab(activeTab, true);
@@ -1706,10 +1754,39 @@ export function App() {
         id: tab.id,
         fileName: tab.isWelcome ? messages.welcomeTabTitle : tab.fileName,
         isDirty: tab.isWelcome ? false : tab.content !== tab.savedContent,
+        hasExternalAlert: tab.externalStatus === "conflict" || tab.externalStatus === "deleted",
         isClosing: closingTabIds.includes(tab.id),
       })),
     [closingTabIds, messages.welcomeTabTitle, tabs]
   );
+
+  const activeSearchQuery = useMemo(
+    () => ({
+      query: findOpen ? findQuery : "",
+      caseSensitive: findCaseSensitive,
+    }),
+    [findCaseSensitive, findOpen, findQuery]
+  );
+
+  const openEditorTabs = useMemo(
+    () => tabs.filter((tab) => !closingTabIds.includes(tab.id)),
+    [closingTabIds, tabs]
+  );
+
+  if (activeTab.externalStatus === "conflict" || activeTab.externalStatus === "deleted") {
+    lastExternalBannerRef.current = {
+      tab: activeTab,
+      status: activeTab.externalStatus,
+    };
+  }
+  const externalBannerOpen =
+    activeTab.externalStatus === "conflict" || activeTab.externalStatus === "deleted";
+  const externalBannerState = externalBannerOpen
+    ? {
+        tab: activeTab,
+        status: activeTab.externalStatus as "conflict" | "deleted",
+      }
+    : lastExternalBannerRef.current;
 
   const pendingCloseTab = useMemo(
     () => tabs.find((tab) => tab.id === pendingCloseTabId) ?? null,
@@ -1797,114 +1874,137 @@ export function App() {
       />
 
       <main className="arolia-workspace" data-outline-open={outlineOpen}>
-        {activeTab.externalStatus === "conflict" && (
-          <div className="arolia-external-banner" role="status">
-            <span className="arolia-external-banner-text">{messages.externalModifiedNotice}</span>
-            <div className="arolia-external-banner-actions">
-              <button
-                type="button"
-                className="arolia-external-banner-btn"
-                onClick={() => setConflictDiffTabId(activeTab.id)}
-              >
-                {messages.externalViewDiffBtn}
-              </button>
-              <button
-                type="button"
-                className="arolia-external-banner-btn arolia-external-banner-btn-primary"
-                onClick={() => void handleReloadFromDisk(activeTab)}
-              >
-                {messages.externalReloadBtn}
-              </button>
-              <button
-                type="button"
-                className="arolia-external-banner-btn"
-                onClick={() => handleKeepCurrentVersion(activeTab.id)}
-              >
-                {messages.externalKeepCurrentBtn}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {activeTab.externalStatus === "deleted" && (
-          <div className="arolia-external-banner" role="status">
-            <span className="arolia-external-banner-text">{messages.externalDeletedNotice}</span>
-            <div className="arolia-external-banner-actions">
-              <button
-                type="button"
-                className="arolia-external-banner-btn arolia-external-banner-btn-primary"
-                onClick={() => void saveTab(activeTab)}
-              >
-                {messages.externalSaveRestoreBtn}
-              </button>
-              <button
-                type="button"
-                className="arolia-external-banner-btn"
-                onClick={() => handleKeepCurrentVersion(activeTab.id)}
-              >
-                {messages.externalDismissBtn}
-              </button>
+        {externalBannerState && (
+          <div
+            className="arolia-external-banner-wrap"
+            data-open={externalBannerOpen}
+            aria-hidden={!externalBannerOpen}
+          >
+            <div className="arolia-external-banner-inner">
+              {externalBannerState.status === "conflict" ? (
+                <div className="arolia-external-banner" role="status">
+                  <span className="arolia-external-banner-text">
+                    {messages.externalModifiedNotice}
+                  </span>
+                  <div className="arolia-external-banner-actions">
+                    <button
+                      type="button"
+                      className="arolia-external-banner-btn arolia-external-banner-btn-primary"
+                      tabIndex={externalBannerOpen ? undefined : -1}
+                      onClick={() => setConflictDiffTabId(externalBannerState.tab.id)}
+                    >
+                      {messages.externalViewDiffBtn}
+                    </button>
+                    <button
+                      type="button"
+                      className="arolia-external-banner-btn"
+                      tabIndex={externalBannerOpen ? undefined : -1}
+                      onClick={() => void handleReloadFromDisk(externalBannerState.tab)}
+                    >
+                      {messages.externalReloadBtn}
+                    </button>
+                    <button
+                      type="button"
+                      className="arolia-external-banner-btn"
+                      tabIndex={externalBannerOpen ? undefined : -1}
+                      onClick={() => handleKeepCurrentVersion(externalBannerState.tab.id)}
+                    >
+                      {messages.externalKeepCurrentBtn}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="arolia-external-banner" role="status">
+                  <span className="arolia-external-banner-text">
+                    {messages.externalDeletedNotice}
+                  </span>
+                  <div className="arolia-external-banner-actions">
+                    <button
+                      type="button"
+                      className="arolia-external-banner-btn arolia-external-banner-btn-primary"
+                      tabIndex={externalBannerOpen ? undefined : -1}
+                      onClick={() => void saveTab(externalBannerState.tab)}
+                    >
+                      {messages.externalSaveRestoreBtn}
+                    </button>
+                    <button
+                      type="button"
+                      className="arolia-external-banner-btn"
+                      tabIndex={externalBannerOpen ? undefined : -1}
+                      onClick={() => handleDismissExternalDeleted(externalBannerState.tab.id)}
+                    >
+                      {messages.externalDismissBtn}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
 
         <div key={editMode} className="arolia-editor-stage">
-          {editMode === "typeset" ? (
-            <TypesetEditor
-              key={
-                activeTab.isWelcome && !activeTab.isWelcomeEdited
-                  ? `${activeTab.id}-rich-${locale}`
-                  : `${activeTab.id}-rich-${activeTab.contentRevision ?? 0}`
-              }
-              initialContent={activeContent}
-              initialScrollRatio={getInitialScrollRatio(activeTab)}
-              scrollToHeading={scrollToHeading}
-              autoFocus={!activeTab.isWelcome && activeTab.path === null && activeTab.content === ""}
-              isWelcomeLayout={Boolean(activeTab.isWelcome)}
-              linkOpenMode={preferences.linkOpenMode}
-              documentPath={activeTab.path}
-              messages={messages}
-              searchQuery={{
-                query: findOpen ? findQuery : "",
-                caseSensitive: findCaseSensitive,
-              }}
-              searchHandleRef={editorSearchHandleRef}
-              onSearchSummaryChange={setFindSummary}
-              onActiveHeadingChange={setActiveHeadingIndex}
-              onOpenLocalPath={(absolutePath) => void openDocumentByPath(absolutePath)}
-              onScrollChange={setIsScrolled}
-              onScrollRatioChange={(ratio) =>
-                handleScrollRatioChange(activeTab.id, activeTab.path, ratio)
-              }
-              onChange={updateActiveContent}
-            />
-          ) : (
-            <SourceEditor
-              key={
-                activeTab.isWelcome && !activeTab.isWelcomeEdited
-                  ? `${activeTab.id}-source-${locale}`
-                  : `${activeTab.id}-source-${activeTab.contentRevision ?? 0}`
-              }
-              initialContent={activeContent}
-              initialScrollRatio={getInitialScrollRatio(activeTab)}
-              showLineNumbers={preferences.showLineNumbers}
-              scrollToLine={scrollToLine}
-              outlineItems={outlineItems}
-              autoFocus={!activeTab.isWelcome && activeTab.path === null && activeTab.content === ""}
-              searchQuery={{
-                query: findOpen ? findQuery : "",
-                caseSensitive: findCaseSensitive,
-              }}
-              searchHandleRef={editorSearchHandleRef}
-              onSearchSummaryChange={setFindSummary}
-              onActiveHeadingChange={setActiveHeadingIndex}
-              onScrollChange={setIsScrolled}
-              onScrollRatioChange={(ratio) =>
-                handleScrollRatioChange(activeTab.id, activeTab.path, ratio)
-              }
-              onChange={updateActiveContent}
-            />
-          )}
+          {openEditorTabs.map((tab) => {
+            const isTabActive = tab.id === activeTab.id;
+            const tabContent =
+              tab.isWelcome && !tab.isWelcomeEdited ? welcomeMarkdown : tab.content;
+            const tabOutlineItems = isTabActive ? outlineItems : [];
+            return (
+              <div key={tab.id} className="arolia-tab-pane" data-active={isTabActive}>
+                {editMode === "typeset" ? (
+                  <TypesetEditor
+                    key={
+                      tab.isWelcome && !tab.isWelcomeEdited
+                        ? `${tab.id}-rich-${locale}`
+                        : `${tab.id}-rich-${tab.contentRevision ?? 0}`
+                    }
+                    initialContent={tabContent}
+                    initialScrollRatio={getInitialScrollRatio(tab)}
+                    isActive={isTabActive}
+                    scrollToHeading={isTabActive ? scrollToHeading : null}
+                    autoFocus={!tab.isWelcome && tab.path === null && tab.content === ""}
+                    isWelcomeLayout={Boolean(tab.isWelcome)}
+                    linkOpenMode={preferences.linkOpenMode}
+                    documentPath={tab.path}
+                    messages={messages}
+                    searchQuery={isTabActive ? activeSearchQuery : EMPTY_SEARCH_QUERY}
+                    searchHandleRef={isTabActive ? editorSearchHandleRef : undefined}
+                    onSearchSummaryChange={isTabActive ? setFindSummary : NOOP_CALLBACK}
+                    onActiveHeadingChange={isTabActive ? setActiveHeadingIndex : NOOP_CALLBACK}
+                    onOpenLocalPath={(absolutePath) => void openDocumentByPath(absolutePath)}
+                    onScrollChange={isTabActive ? setIsScrolled : NOOP_CALLBACK}
+                    onScrollRatioChange={(ratio) =>
+                      handleScrollRatioChange(tab.id, tab.path, ratio)
+                    }
+                    onChange={(next) => updateTabContent(tab.id, next)}
+                  />
+                ) : (
+                  <SourceEditor
+                    key={
+                      tab.isWelcome && !tab.isWelcomeEdited
+                        ? `${tab.id}-source-${locale}`
+                        : `${tab.id}-source-${tab.contentRevision ?? 0}`
+                    }
+                    initialContent={tabContent}
+                    initialScrollRatio={getInitialScrollRatio(tab)}
+                    isActive={isTabActive}
+                    showLineNumbers={preferences.showLineNumbers}
+                    scrollToLine={isTabActive ? scrollToLine : null}
+                    outlineItems={tabOutlineItems}
+                    autoFocus={!tab.isWelcome && tab.path === null && tab.content === ""}
+                    searchQuery={isTabActive ? activeSearchQuery : EMPTY_SEARCH_QUERY}
+                    searchHandleRef={isTabActive ? editorSearchHandleRef : undefined}
+                    onSearchSummaryChange={isTabActive ? setFindSummary : NOOP_CALLBACK}
+                    onActiveHeadingChange={isTabActive ? setActiveHeadingIndex : NOOP_CALLBACK}
+                    onScrollChange={isTabActive ? setIsScrolled : NOOP_CALLBACK}
+                    onScrollRatioChange={(ratio) =>
+                      handleScrollRatioChange(tab.id, tab.path, ratio)
+                    }
+                    onChange={(next) => updateTabContent(tab.id, next)}
+                  />
+                )}
+              </div>
+            );
+          })}
         </div>
 
         <FindReplaceBar

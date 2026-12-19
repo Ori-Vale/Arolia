@@ -330,6 +330,7 @@
   flex-direction: column;
   gap: 16px;
   padding: 10px 22px 22px;
+  overflow-x: hidden;
   overflow-y: auto;
   flex: 1;
 }
@@ -901,7 +902,13 @@
 :root[data-theme-switching="true"] .arolia-select-menu,
 :root[data-theme-switching="true"] .arolia-stepper,
 :root[data-theme-switching="true"] .arolia-switch,
-:root[data-theme-switching="true"] .arolia-btn {
+:root[data-theme-switching="true"] .arolia-btn,
+:root[data-theme-switching="true"] .arolia-external-banner,
+:root[data-theme-switching="true"] .arolia-findbar,
+:root[data-theme-switching="true"] .arolia-findbar-input,
+:root[data-theme-switching="true"] .arolia-findbar-action-btn,
+:root[data-theme-switching="true"] .arolia-findbar-icon-btn,
+:root[data-theme-switching="true"] .arolia-findbar-case-btn {
   transition-property: background-color, color, border-color, box-shadow;
   transition-duration: var(--motion-panel-duration);
   transition-timing-function: var(--motion-ease);
@@ -928,6 +935,28 @@
 /* ---------------------------------------------------------------------------------------------
  * 外部改动 / 删除顶部轻提示横幅与差异预览弹窗
  * --------------------------------------------------------------------------------------------- */
+.arolia-external-banner-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+  flex-shrink: 0;
+  transition:
+    grid-template-rows var(--motion-micro),
+    opacity var(--motion-micro);
+}
+
+.arolia-external-banner-wrap[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.arolia-external-banner-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
 .arolia-external-banner {
   display: flex;
   align-items: center;
@@ -938,8 +967,6 @@
   background: var(--surface-sidebar);
   font-size: 12.5px;
   color: var(--text-secondary);
-  flex-shrink: 0;
-  animation: arolia-fade-in var(--motion-micro);
 }
 
 .arolia-external-banner-text {
@@ -998,7 +1025,7 @@
   flex-direction: column;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  background: var(--surface-modal);
+  background: var(--surface-elevated);
   color: var(--text-primary);
   box-shadow: var(--shadow-dialog);
   overflow: hidden;
@@ -1083,6 +1110,7 @@
 }
 
 .arolia-diff-hunk {
+  flex-shrink: 0;
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-sm);
   overflow: hidden;
@@ -1158,7 +1186,7 @@
   gap: 10px;
   padding: 12px 16px;
   border-top: 1px solid var(--border-hairline);
-  background: var(--surface-modal);
+  background: var(--surface-elevated);
 }
 
 .arolia-diff-actions-right {
@@ -1177,11 +1205,10 @@
   z-index: 25;
   display: flex;
   flex-direction: column;
-  gap: 6px;
   padding: 7px 8px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  background: var(--surface-popover);
+  background: var(--surface-elevated);
   box-shadow: var(--shadow-popover);
   transform-origin: top right;
   animation: arolia-findbar-in var(--motion-micro);
@@ -1194,7 +1221,39 @@
 
 .arolia-findbar[data-closing="true"] {
   pointer-events: none;
-  animation: arolia-findbar-out var(--motion-micro-ease) forwards;
+  animation: arolia-findbar-out var(--motion-micro) forwards;
+}
+
+.arolia-findbar-chevron {
+  transition: transform var(--motion-micro);
+}
+
+.arolia-findbar-chevron[data-expanded="true"] {
+  transform: rotate(90deg);
+}
+
+.arolia-findbar-replace-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  pointer-events: none;
+  transition:
+    grid-template-rows var(--motion-micro),
+    opacity var(--motion-micro),
+    margin-top var(--motion-micro);
+}
+
+.arolia-findbar-replace-wrap[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-top: 6px;
+  pointer-events: auto;
+}
+
+.arolia-findbar-replace-inner {
+  min-height: 0;
+  overflow: hidden;
 }
 
 @keyframes arolia-findbar-in {

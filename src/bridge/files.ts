@@ -5,7 +5,6 @@
 // 边界：不管理多标签状态、系统菜单或 `config.json` 配置读写。
 
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
 import { isTauriRuntime } from "./platform";
 
 export const MARKDOWN_EXTENSIONS = ["md", "markdown", "mdown", "mkd", "mkdn"] as const;
@@ -40,21 +39,12 @@ export async function openMarkdownDialog(): Promise<string[]> {
   return invoke<string[]>("pick_markdown_files");
 }
 
-/// 唤起系统原生「保存文件」对话框，返回用户选择的保存路径。
+/// 唤起系统原生「另存为」对话框（由 Rust 侧打开并登记保存路径），返回用户选择的保存路径。
 export async function saveMarkdownDialog(defaultName: string): Promise<string | null> {
   if (!isTauriRuntime()) {
     return null;
   }
-  const chosen = await save({
-    defaultPath: defaultName,
-    filters: [
-      {
-        name: "Markdown",
-        extensions: [...MARKDOWN_EXTENSIONS],
-      },
-    ],
-  });
-  return chosen ?? null;
+  return invoke<string | null>("save_markdown_dialog", { defaultName });
 }
 
 /// 调用 Rust 读取指定路径的 Markdown 文件。

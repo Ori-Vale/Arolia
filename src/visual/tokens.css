@@ -79,6 +79,7 @@
   --text-secondary: #515154;
   --text-muted: #86868b;
   --text-accent: #0066cc;
+  --alert-dot: #d97706;
   --caret-color: #6e6e76;
 
   --scrollbar-thumb: rgba(0, 0, 0, 0.18);
@@ -126,6 +127,7 @@
   --text-secondary: rgba(255, 255, 255, 0.68);
   --text-muted: rgba(255, 255, 255, 0.44);
   --text-accent: #64a8ff;
+  --alert-dot: #f59e0b;
   --caret-color: #a1a1aa;
 
   --scrollbar-thumb: rgba(255, 255, 255, 0.18);
