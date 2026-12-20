@@ -27,13 +27,17 @@ import {
 import {
   confirmAppExit,
   hideMainWindow,
+  isMacOSPlatform,
+  isMainWindowMaximized,
   isTauriRuntime,
   listenMenuActions,
   listenOpenFiles,
   listenWindowReopened,
+  minimizeMainWindow,
   revealInFinder,
   showMainWindow,
   takePendingOpenFiles,
+  toggleMaximizeMainWindow,
   type MenuAction,
 } from "./bridge/platform";
 import { extractOutline, type OutlineItem } from "./editor/outline";
@@ -61,6 +65,7 @@ import {
 import { useAppVisuals } from "./hooks/useAppVisuals";
 import { useFindReplace } from "./hooks/useFindReplace";
 import { useReadingPositions } from "./hooks/useReadingPositions";
+import { AboutDialog } from "./shell/AboutDialog";
 import { OutlinePopover } from "./shell/OutlinePopover";
 import { PathBar } from "./shell/PathBar";
 import {
@@ -102,12 +107,16 @@ export function App() {
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [activeHeadingIndex, setActiveHeadingIndex] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [conflictDiffTabId, setConflictDiffTabId] = useState<string | null>(null);
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
   const [pendingExitMode, setPendingExitMode] = useState<
     "quit" | "close_window" | "close_window_quit" | null
   >(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [isWindowMaximized, setIsWindowMaximized] = useState(false);
+  const isMacOS = isMacOSPlatform();
+  const shouldQuitOnLastTabOrClose = !isMacOS || preferences.quitWhenLastTabCloses;
   const [closingTabIds, setClosingTabIds] = useState<string[]>([]);
   const [recentFiles, setRecentFiles] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
@@ -538,6 +547,7 @@ export function App() {
     if (
       findReplace.findOpen ||
       settingsOpen ||
+      aboutOpen ||
       conflictDiffTabId ||
       pendingCloseTabId ||
       pendingExitMode
@@ -549,6 +559,7 @@ export function App() {
     });
     return () => window.cancelAnimationFrame(rafId);
   }, [
+    aboutOpen,
     conflictDiffTabId,
     editMode,
     findReplace.editorSearchHandleRef,
@@ -1190,6 +1201,20 @@ export function App() {
     const hasUnsaved = tabs.some(
       (tab) => !tab.isWelcome && !closingTabIdsRef.current.includes(tab.id) && tab.content !== tab.savedContent
     );
+    if (!isMacOS) {
+      // Windows / Linux 点右上角 × 就是退出应用的主路径，应保留当前标签页供下次启动恢复
+      if (hasUnsaved) {
+        setPendingCloseTabId(null);
+        setPendingExitMode("quit");
+        return;
+      }
+      if (isTauriRuntime()) {
+        finishAppExit(false);
+        return;
+      }
+      hideWindowToDock();
+      return;
+    }
     if (hasUnsaved) {
       setPendingCloseTabId(null);
       setPendingExitMode(preferences.quitWhenLastTabCloses ? "close_window_quit" : "close_window");
@@ -1200,7 +1225,7 @@ export function App() {
       return;
     }
     hideWindowToDock();
-  }, [finishAppExit, hideWindowToDock, preferences.quitWhenLastTabCloses, tabs]);
+  }, [finishAppExit, hideWindowToDock, isMacOS, preferences.quitWhenLastTabCloses, tabs]);
 
   const requestCloseWindowRef = useRef(requestCloseWindow);
   requestCloseWindowRef.current = requestCloseWindow;
@@ -1214,7 +1239,7 @@ export function App() {
       const remaining = openTabs.filter((tab) => tab.id !== tabId);
       if (remaining.length === 0) {
         clearAllClosingTabs();
-        if (preferences.quitWhenLastTabCloses && isTauriRuntime()) {
+        if (shouldQuitOnLastTabOrClose && isTauriRuntime()) {
           // 主动关掉最后一个标签导致的退出，应清空恢复列表，不再于下次启动恢复刚关掉的标签
           finishAppExit(true);
           return;
@@ -1462,12 +1487,46 @@ export function App() {
     };
   }, []);
 
+  // Windows / Linux 无边框融合顶栏需要同步窗口最大化状态，以切换最大化 / 还原图标
+  useEffect(() => {
+    if (!isTauriRuntime() || isMacOS) {
+      return;
+    }
+    let active = true;
+    let unlistenResize: (() => void) | undefined;
+    const syncMaximized = () => {
+      void isMainWindowMaximized()
+        .then((maximized) => {
+          if (active) {
+            setIsWindowMaximized(maximized);
+          }
+        })
+        .catch(() => {});
+    };
+    syncMaximized();
+    void getCurrentWindow()
+      .onResized(syncMaximized)
+      .then((stopListening) => {
+        if (active) {
+          unlistenResize = stopListening;
+        } else {
+          stopListening();
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      unlistenResize?.();
+    };
+  }, [isMacOS]);
+
   // 键盘快捷键兜底：Tauri 下对 `⌘\` 同时留网页兜底（80ms 防重），其余快捷键在浏览器预览时生效
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setOutlineOpen(false);
         setSettingsOpen(false);
+        setAboutOpen(false);
         findReplace.closeFind();
         setConflictDiffTabId(null);
         setPendingCloseTabId(null);
@@ -1502,7 +1561,7 @@ export function App() {
         return;
       }
 
-      if (isTauriRuntime()) {
+      if (isTauriRuntime() && isMacOS) {
         return;
       }
 
@@ -1519,6 +1578,12 @@ export function App() {
       } else if (key === "w") {
         event.preventDefault();
         dispatchAction("close_tab", "keydown");
+      } else if (key === "h" && !isMacOS && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        dispatchAction("find_replace", "keydown");
+      } else if (key === "q" && !isMacOS && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        dispatchAction("quit", "keydown");
       } else if (key === "/") {
         event.preventDefault();
         dispatchAction("toggle_mode", "keydown");
@@ -1533,7 +1598,7 @@ export function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [dispatchAction, findReplace]);
+  }, [dispatchAction, findReplace, isMacOS]);
 
   // ---------------------------------------------------------------------------------------------
   // 根布局派生数据与界面装配
@@ -1739,6 +1804,9 @@ export function App() {
         editMode={editMode}
         outlineOpen={outlineOpen}
         isScrolled={isScrolled}
+        showWindowControls={!isMacOS}
+        isWindowMaximized={isWindowMaximized}
+        resolvedMotion={resolvedMotion}
         messages={messages}
         onSelectTab={handleSelectTab}
         onCloseTab={requestCloseTab}
@@ -1747,6 +1815,20 @@ export function App() {
         onChangeMode={setEditMode}
         onToggleOutline={() => setOutlineOpen((prev) => !prev)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenFile={() => dispatchAction("open", "menu")}
+        onSave={() => dispatchAction("save", "menu")}
+        onSaveAs={() => dispatchAction("save_as", "menu")}
+        onFind={() => dispatchAction("find", "menu")}
+        onFindReplace={() => dispatchAction("find_replace", "menu")}
+        onShowWelcome={() => dispatchAction("show_welcome", "menu")}
+        onShowAbout={() => setAboutOpen(true)}
+        onMinimizeWindow={() => void minimizeMainWindow().catch(() => {})}
+        onToggleMaximizeWindow={() =>
+          void toggleMaximizeMainWindow()
+            .then(() => isMainWindowMaximized().then(setIsWindowMaximized))
+            .catch(() => {})
+        }
+        onCloseWindow={requestCloseWindow}
       />
 
       <div
@@ -2027,6 +2109,13 @@ export function App() {
           onCancel={unsavedPromptToRender.onCancel}
         />
       )}
+
+      <AboutDialog
+        open={aboutOpen}
+        resolvedMotion={resolvedMotion}
+        messages={messages}
+        onClose={() => setAboutOpen(false)}
+      />
 
       {toast && <div className="arolia-toast">{toast}</div>}
     </div>

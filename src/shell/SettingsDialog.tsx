@@ -15,6 +15,7 @@ import {
   Type,
   X,
 } from "lucide-react";
+import { isMacOSPlatform } from "../bridge/platform";
 import type { AutoSaveDelay, LinkOpenMode, MotionPreset } from "../bridge/settings";
 import type { LanguagePreference, Messages } from "../localization/composer";
 import { getMotionDurationMs, useAnimatedPresence, type ResolvedMotion } from "../visual/motion";
@@ -519,13 +520,15 @@ export function SettingsDialog({
                   />
                 </div>
 
-                <ToggleRow
-                  label={messages.settingQuitWhenLastTabClosesLabel}
-                  checked={preferences.quitWhenLastTabCloses}
-                  onToggle={() =>
-                    onUpdate({ quitWhenLastTabCloses: !preferences.quitWhenLastTabCloses })
-                  }
-                />
+                {isMacOSPlatform() && (
+                  <ToggleRow
+                    label={messages.settingQuitWhenLastTabClosesLabel}
+                    checked={preferences.quitWhenLastTabCloses}
+                    onToggle={() =>
+                      onUpdate({ quitWhenLastTabCloses: !preferences.quitWhenLastTabCloses })
+                    }
+                  />
+                )}
 
                 <ToggleRow
                   label={messages.settingRestoreSessionLabel}

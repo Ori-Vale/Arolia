@@ -5,6 +5,7 @@
 // 边界：这里只连接各业务模块与窗口生命周期；具体文件与配置处理下沉到 files 与 settings。
 
 mod files;
+#[cfg(target_os = "macos")]
 mod menu;
 mod settings;
 
@@ -63,8 +64,13 @@ fn collect_supported_file_paths(paths: impl IntoIterator<Item = PathBuf>) -> Vec
 /// 根据前端解析后的界面语言重建并同步系统菜单栏。
 #[tauri::command]
 fn sync_app_menu(app: AppHandle, locale: String) -> Result<(), String> {
-    let menu = menu::build_app_menu(&app, locale == "zh_CN").map_err(|err| err.to_string())?;
-    app.set_menu(menu).map_err(|err| err.to_string())?;
+    #[cfg(target_os = "macos")]
+    {
+        let menu = menu::build_app_menu(&app, locale == "zh_CN").map_err(|err| err.to_string())?;
+        app.set_menu(menu).map_err(|err| err.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, locale);
     Ok(())
 }
 
@@ -73,6 +79,12 @@ fn restore_main_window(app: &AppHandle, saved: &WindowBounds) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
+
+    // Windows / Linux 采用无原生边框融合单行顶栏（Windows 11 保留 DWM 原生圆角与阴影，消除深色模式白标题栏）
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window.set_decorations(false);
+    }
 
     let (max_w, max_h) = window
         .current_monitor()
@@ -310,9 +322,14 @@ pub fn run() {
                 }
             }
 
-            let is_zh = menu::resolve_initial_is_zh(&initial_config.general.language);
-            let menu = menu::build_app_menu(app.handle(), is_zh)?;
-            app.set_menu(menu)?;
+            #[cfg(target_os = "macos")]
+            {
+                let is_zh = menu::resolve_initial_is_zh(&initial_config.general.language);
+                let menu = menu::build_app_menu(app.handle(), is_zh)?;
+                app.set_menu(menu)?;
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = &initial_config;
             restore_main_window(app.handle(), &initial_state.window);
             Ok(())
         })

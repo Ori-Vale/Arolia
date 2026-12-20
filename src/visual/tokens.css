@@ -7,7 +7,7 @@
 
 :root {
   /* 字体栈：正文优先系统清晰无衬线，等宽字体把 Menlo 置前以保证框线字符对齐 */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Microsoft YaHei UI", sans-serif;
   --font-mono: "Menlo", "SF Mono", ui-monospace, Monaco, "Cascadia Mono", Consolas, monospace;
   --font-reading-sans: var(--font-sans);
   --font-reading-serif: "New York", "Songti SC", "STSong", Georgia, "Times New Roman", serif;
@@ -75,6 +75,8 @@
 
   --danger-text: #c92a2a;
   --danger-surface-hover: rgba(207, 46, 46, 0.14);
+  --window-close-hover: #d9382e;
+  --window-close-active: #bf2b22;
 
   --diff-removed-text: #c93b3b;
   --diff-added-text: #21834a;
@@ -135,6 +137,8 @@
 
   --danger-text: #ff6961;
   --danger-surface-hover: rgba(255, 105, 97, 0.21);
+  --window-close-hover: #d9433b;
+  --window-close-active: #c2362f;
 
   --diff-removed-text: #f07b7b;
   --diff-added-text: #6fd195;

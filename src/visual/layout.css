@@ -19,6 +19,7 @@
  * --------------------------------------------------------------------------------------------- */
 .arolia-tabbar {
   position: relative;
+  z-index: 35;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -36,6 +37,11 @@
 
 .arolia-tabbar[data-scrolled="true"] {
   border-bottom-color: var(--border-hairline);
+}
+
+/* Windows / Linux 无左侧交通灯，去掉 96px 留白，右侧窗口控制按钮留出 8px 呼吸间距 */
+:root:not([data-platform="macos"]) .arolia-tabbar {
+  padding: 0 8px 0 10px;
 }
 
 .arolia-tabs-scroll {
@@ -220,6 +226,70 @@
   flex-shrink: 0;
 }
 
+.arolia-window-controls {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 2px;
+  padding-left: 8px;
+  flex-shrink: 0;
+}
+
+.arolia-window-controls::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: 14px;
+  transform: translateY(-50%);
+  background: var(--border-hairline);
+}
+
+.arolia-window-controls .arolia-tooltip-trigger {
+  display: inline-flex;
+}
+
+.arolia-window-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background var(--motion-micro),
+    color var(--motion-micro),
+    transform var(--motion-micro);
+}
+
+.arolia-window-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.arolia-window-btn:active {
+  transform: scale(0.95);
+  background: var(--surface-active-press);
+}
+
+.arolia-window-btn-close:hover {
+  background: var(--window-close-hover);
+  color: #ffffff;
+}
+
+.arolia-window-btn-close:active {
+  transform: scale(0.95);
+  background: var(--window-close-active);
+  color: #ffffff;
+}
+
 /* ---------------------------------------------------------------------------------------------
  * 满窗正文工作区与极细原生感悬浮滚动条
  * --------------------------------------------------------------------------------------------- */
@@ -279,22 +349,47 @@
   padding-right: 274px;
 }
 
-.arolia-scroll-viewport::-webkit-scrollbar,
-.arolia-source-host .cm-scroller::-webkit-scrollbar,
-.arolia-outline-list::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+/* macOS 沿用系统原生悬浮滚动条（滚动显现、静止渐隐）；仅非 macOS 定制细圆角无箭头滚动条 */
+:root:not([data-platform="macos"]) .arolia-scroll-viewport::-webkit-scrollbar,
+:root:not([data-platform="macos"]) .arolia-source-host .cm-scroller::-webkit-scrollbar,
+:root:not([data-platform="macos"]) .arolia-outline-list::-webkit-scrollbar,
+:root:not([data-platform="macos"]) .arolia-modal-body::-webkit-scrollbar,
+:root:not([data-platform="macos"]) .arolia-diff-body::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
 }
 
-.arolia-scroll-viewport::-webkit-scrollbar-track,
-.arolia-source-host .cm-scroller::-webkit-scrollbar-track,
-.arolia-outline-list::-webkit-scrollbar-track {
+/* 隐藏 Windows WebView2 默认的上下三角滚动按钮 */
+:root:not([data-platform="macos"]) .arolia-scroll-viewport::-webkit-scrollbar-button,
+:root:not([data-platform="macos"]) .arolia-source-host .cm-scroller::-webkit-scrollbar-button,
+:root:not([data-platform="macos"]) .arolia-outline-list::-webkit-scrollbar-button,
+:root:not([data-platform="macos"]) .arolia-modal-body::-webkit-scrollbar-button,
+:root:not([data-platform="macos"]) .arolia-diff-body::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+:root:not([data-platform="macos"]) .arolia-scroll-viewport::-webkit-scrollbar-track,
+:root:not([data-platform="macos"]) .arolia-source-host .cm-scroller::-webkit-scrollbar-track,
+:root:not([data-platform="macos"]) .arolia-outline-list::-webkit-scrollbar-track,
+:root:not([data-platform="macos"]) .arolia-modal-body::-webkit-scrollbar-track,
+:root:not([data-platform="macos"]) .arolia-diff-body::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.arolia-scroll-viewport::-webkit-scrollbar-thumb,
-.arolia-source-host .cm-scroller::-webkit-scrollbar-thumb,
-.arolia-outline-list::-webkit-scrollbar-thumb {
+:root:not([data-platform="macos"]) .arolia-scroll-viewport::-webkit-scrollbar-thumb,
+:root:not([data-platform="macos"]) .arolia-source-host .cm-scroller::-webkit-scrollbar-thumb,
+:root:not([data-platform="macos"]) .arolia-outline-list::-webkit-scrollbar-thumb,
+:root:not([data-platform="macos"]) .arolia-diff-body::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: var(--radius-pill);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  transition: background-color var(--motion-micro);
+}
+
+:root:not([data-platform="macos"]) .arolia-modal-body::-webkit-scrollbar-thumb {
   background-color: transparent;
   border-radius: var(--radius-pill);
   border: 2px solid transparent;
@@ -302,15 +397,15 @@
   transition: background-color var(--motion-micro);
 }
 
-.arolia-scroll-viewport:hover::-webkit-scrollbar-thumb,
-.arolia-source-host .cm-scroller:hover::-webkit-scrollbar-thumb,
-.arolia-outline-list:hover::-webkit-scrollbar-thumb {
+:root:not([data-platform="macos"]) .arolia-modal-body:hover::-webkit-scrollbar-thumb {
   background-color: var(--scrollbar-thumb);
 }
 
-.arolia-scroll-viewport::-webkit-scrollbar-thumb:hover,
-.arolia-source-host .cm-scroller::-webkit-scrollbar-thumb:hover,
-.arolia-outline-list::-webkit-scrollbar-thumb:hover {
+:root:not([data-platform="macos"]) .arolia-scroll-viewport::-webkit-scrollbar-thumb:hover,
+:root:not([data-platform="macos"]) .arolia-source-host .cm-scroller::-webkit-scrollbar-thumb:hover,
+:root:not([data-platform="macos"]) .arolia-outline-list::-webkit-scrollbar-thumb:hover,
+:root:not([data-platform="macos"]) .arolia-modal-body::-webkit-scrollbar-thumb:hover,
+:root:not([data-platform="macos"]) .arolia-diff-body::-webkit-scrollbar-thumb:hover {
   background-color: var(--scrollbar-thumb-hover);
 }
 

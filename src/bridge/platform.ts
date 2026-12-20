@@ -6,6 +6,29 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+
+export type DesktopPlatform = "macos" | "windows" | "linux";
+
+/// 检测当前运行平台，供样式留白、快捷键符号、文件管理器文案与窗口控制按钮按平台适配。
+export function detectDesktopPlatform(): DesktopPlatform {
+  if (typeof navigator === "undefined") {
+    return "macos";
+  }
+  const source = `${navigator.userAgent} ${navigator.platform}`.toLowerCase();
+  if (source.includes("mac")) {
+    return "macos";
+  }
+  if (source.includes("win")) {
+    return "windows";
+  }
+  return "linux";
+}
+
+/// 判断当前是否运行在 macOS 平台。
+export function isMacOSPlatform(): boolean {
+  return detectDesktopPlatform() === "macos";
+}
 
 export type MenuAction =
   | "new"
@@ -115,4 +138,28 @@ export async function hideMainWindow(): Promise<void> {
     return;
   }
   await invoke<void>("hide_main_window");
+}
+
+/// 最小化主窗口（Windows / Linux 自绘窗口控制按钮使用）。
+export async function minimizeMainWindow(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await getCurrentWindow().minimize();
+}
+
+/// 切换主窗口最大化 / 还原状态（Windows / Linux 自绘窗口控制按钮与顶栏双击使用）。
+export async function toggleMaximizeMainWindow(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await getCurrentWindow().toggleMaximize();
+}
+
+/// 查询主窗口当前是否处于最大化状态。
+export async function isMainWindowMaximized(): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    return false;
+  }
+  return getCurrentWindow().isMaximized();
 }

@@ -132,15 +132,21 @@
   white-space: pre;
 }
 
-.arolia-codeblock-pre::-webkit-scrollbar {
+:root:not([data-platform="macos"]) .arolia-codeblock-pre::-webkit-scrollbar {
   height: 8px;
 }
 
-.arolia-codeblock-pre::-webkit-scrollbar-track {
+:root:not([data-platform="macos"]) .arolia-codeblock-pre::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+:root:not([data-platform="macos"]) .arolia-codeblock-pre::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.arolia-codeblock-pre::-webkit-scrollbar-thumb {
+:root:not([data-platform="macos"]) .arolia-codeblock-pre::-webkit-scrollbar-thumb {
   background-color: transparent;
   border-radius: var(--radius-pill);
   border: 2px solid transparent;
@@ -148,7 +154,7 @@
   transition: background-color var(--motion-micro);
 }
 
-.arolia-codeblock-pre:hover::-webkit-scrollbar-thumb {
+:root:not([data-platform="macos"]) .arolia-codeblock-pre:hover::-webkit-scrollbar-thumb {
   background-color: var(--scrollbar-thumb);
 }
 

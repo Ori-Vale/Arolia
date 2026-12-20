@@ -5,7 +5,12 @@
 // 边界：不持有文档标签或磁盘读写逻辑，仅依据传入的用户偏好与就绪态驱动表现层。
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isTauriRuntime, showMainWindow, syncAppMenu } from "../bridge/platform";
+import {
+  detectDesktopPlatform,
+  isTauriRuntime,
+  showMainWindow,
+  syncAppMenu,
+} from "../bridge/platform";
 import { getMessages, getWelcomeMarkdown, resolveLocale } from "../localization/composer";
 import type { ThemePreference, UserPreferences } from "../shell/SettingsDialog";
 import { getMotionDurationMs } from "../visual/motion";
@@ -34,6 +39,11 @@ export function useAppVisuals(preferences: UserPreferences, configReady: boolean
   const welcomeMarkdown = useMemo(() => getWelcomeMarkdown(locale), [locale]);
   const resolvedTheme = resolveTheme(preferences.theme, systemDark);
   const resolvedMotion = resolveMotion(preferences.motionPreset, systemReducedMotion);
+
+  // 同步当前运行平台标记至根节点，供样式表按平台适配顶栏留白与滚动条
+  useEffect(() => {
+    document.documentElement.dataset.platform = detectDesktopPlatform();
+  }, []);
 
   // 选择“跟随系统”时，系统切换深浅外观或减弱动态效果后同步更新页面
   useEffect(() => {

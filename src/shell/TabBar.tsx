@@ -5,8 +5,9 @@
 // 边界：只负责展示标签列表与触发回调，不直接读写磁盘或管理标签数据结构。
 
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
-import { List, Plus, Settings, X } from "lucide-react";
+import { List, Menu, Plus, Settings, X } from "lucide-react";
 import type { Messages } from "../localization/composer";
+import { getMotionDurationMs, useAnimatedPresence, type ResolvedMotion } from "../visual/motion";
 import { SegmentedControl } from "./SegmentedControl";
 import { Tooltip } from "./Tooltip";
 
@@ -26,6 +27,9 @@ export interface TabBarProps {
   editMode: EditMode;
   outlineOpen: boolean;
   isScrolled: boolean;
+  showWindowControls?: boolean;
+  isWindowMaximized?: boolean;
+  resolvedMotion: ResolvedMotion;
   messages: Messages;
   onSelectTab: (id: string) => void;
   onCloseTab: (id: string) => void;
@@ -34,6 +38,16 @@ export interface TabBarProps {
   onChangeMode: (mode: EditMode) => void;
   onToggleOutline: () => void;
   onOpenSettings: () => void;
+  onOpenFile?: () => void;
+  onSave?: () => void;
+  onSaveAs?: () => void;
+  onFind?: () => void;
+  onFindReplace?: () => void;
+  onShowWelcome?: () => void;
+  onShowAbout?: () => void;
+  onMinimizeWindow?: () => void;
+  onToggleMaximizeWindow?: () => void;
+  onCloseWindow?: () => void;
 }
 
 interface TabDragState {
@@ -53,6 +67,9 @@ export function TabBar({
   editMode,
   outlineOpen,
   isScrolled,
+  showWindowControls = false,
+  isWindowMaximized = false,
+  resolvedMotion,
   messages,
   onSelectTab,
   onCloseTab,
@@ -61,13 +78,58 @@ export function TabBar({
   onChangeMode,
   onToggleOutline,
   onOpenSettings,
+  onOpenFile,
+  onSave,
+  onSaveAs,
+  onFind,
+  onFindReplace,
+  onShowWelcome,
+  onShowAbout,
+  onMinimizeWindow,
+  onToggleMaximizeWindow,
+  onCloseWindow,
 }: TabBarProps) {
   const tabRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const appMenuWrapRef = useRef<HTMLDivElement | null>(null);
   const activeDragCleanupRef = useRef<(() => void) | null>(null);
   const suppressNextClickRef = useRef(false);
   const suppressAnimRafRef = useRef(0);
   const [dragState, setDragState] = useState<TabDragState | null>(null);
   const [suppressEnterAnim, setSuppressEnterAnim] = useState(false);
+  const [appMenuOpen, setAppMenuOpen] = useState(false);
+  const appMenuPresence = useAnimatedPresence(
+    appMenuOpen,
+    getMotionDurationMs(resolvedMotion, "panel")
+  );
+
+  useEffect(() => {
+    if (!appMenuOpen) {
+      return;
+    }
+    const handlePointerDown = (event: globalThis.PointerEvent) => {
+      if (!appMenuWrapRef.current?.contains(event.target as Node)) {
+        setAppMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setAppMenuOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown, true);
+    };
+  }, [appMenuOpen]);
+
+  const runMenuItem = (action?: () => void) => {
+    setAppMenuOpen(false);
+    action?.();
+  };
 
   useEffect(() => {
     return () => {
@@ -237,6 +299,105 @@ export function TabBar({
 
   return (
     <header className="arolia-tabbar" data-scrolled={isScrolled} data-tauri-drag-region>
+      {showWindowControls && (
+        <div ref={appMenuWrapRef} className="arolia-app-menu-wrap">
+          <Tooltip content={messages.appMenuTooltip} side="bottom">
+            <button
+              type="button"
+              className="arolia-icon-btn"
+              data-active={appMenuOpen}
+              aria-label={messages.appMenuTooltip}
+              aria-haspopup="menu"
+              aria-expanded={appMenuOpen}
+              onClick={() => setAppMenuOpen((prev) => !prev)}
+            >
+              <Menu size={15} strokeWidth={1.8} />
+            </button>
+          </Tooltip>
+          {appMenuPresence.mounted && (
+            <div
+              className="arolia-app-menu"
+              role="menu"
+              data-closing={appMenuPresence.closing || undefined}
+              onMouseDown={(event) => event.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="arolia-app-menu-item"
+                role="menuitem"
+                onClick={() => runMenuItem(onNewTab)}
+              >
+                <span>{messages.menuNewTab}</span>
+                <span className="arolia-app-menu-shortcut">Ctrl+N</span>
+              </button>
+              <button
+                type="button"
+                className="arolia-app-menu-item"
+                role="menuitem"
+                onClick={() => runMenuItem(onOpenFile)}
+              >
+                <span>{messages.menuOpenFile}</span>
+                <span className="arolia-app-menu-shortcut">Ctrl+O</span>
+              </button>
+              <button
+                type="button"
+                className="arolia-app-menu-item"
+                role="menuitem"
+                onClick={() => runMenuItem(onSave)}
+              >
+                <span>{messages.menuSave}</span>
+                <span className="arolia-app-menu-shortcut">Ctrl+S</span>
+              </button>
+              <button
+                type="button"
+                className="arolia-app-menu-item"
+                role="menuitem"
+                onClick={() => runMenuItem(onSaveAs)}
+              >
+                <span>{messages.menuSaveAs}</span>
+                <span className="arolia-app-menu-shortcut">Ctrl+Shift+S</span>
+              </button>
+              <div className="arolia-app-menu-sep" role="separator" />
+              <button
+                type="button"
+                className="arolia-app-menu-item"
+                role="menuitem"
+                onClick={() => runMenuItem(onFind)}
+              >
+                <span>{messages.menuFind}</span>
+                <span className="arolia-app-menu-shortcut">Ctrl+F</span>
+              </button>
+              <button
+                type="button"
+                className="arolia-app-menu-item"
+                role="menuitem"
+                onClick={() => runMenuItem(onFindReplace)}
+              >
+                <span>{messages.menuFindReplace}</span>
+                <span className="arolia-app-menu-shortcut">Ctrl+H</span>
+              </button>
+              <div className="arolia-app-menu-sep" role="separator" />
+              <button
+                type="button"
+                className="arolia-app-menu-item"
+                role="menuitem"
+                onClick={() => runMenuItem(onShowWelcome)}
+              >
+                <span>{messages.menuShowWelcome}</span>
+              </button>
+              <button
+                type="button"
+                className="arolia-app-menu-item"
+                role="menuitem"
+                onClick={() => runMenuItem(onShowAbout)}
+              >
+                <span>{messages.menuAbout}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       <div
         className="arolia-tabs-scroll"
         role="tablist"
@@ -335,7 +496,11 @@ export function TabBar({
           </button>
         </Tooltip>
 
-        <div className="arolia-drag-spacer" data-tauri-drag-region />
+        <div
+          className="arolia-drag-spacer"
+          data-tauri-drag-region
+          onDoubleClick={showWindowControls ? onToggleMaximizeWindow : undefined}
+        />
       </div>
 
       <div className="arolia-tabbar-actions">
@@ -372,6 +537,70 @@ export function TabBar({
           </button>
         </Tooltip>
       </div>
+
+      {showWindowControls && (
+        <div className="arolia-window-controls" aria-label="Window controls">
+          <Tooltip content={messages.windowMinimizeTooltip} side="bottom">
+            <button
+              type="button"
+              className="arolia-window-btn"
+              aria-label={messages.windowMinimizeTooltip}
+              onClick={onMinimizeWindow}
+            >
+              <svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true">
+                <path d="M1.5 5.5H9.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+              </svg>
+            </button>
+          </Tooltip>
+          <Tooltip
+            content={
+              isWindowMaximized
+                ? messages.windowRestoreTooltip
+                : messages.windowMaximizeTooltip
+            }
+            side="bottom"
+          >
+            <button
+              type="button"
+              className="arolia-window-btn"
+              aria-label={
+                isWindowMaximized
+                  ? messages.windowRestoreTooltip
+                  : messages.windowMaximizeTooltip
+              }
+              onClick={onToggleMaximizeWindow}
+            >
+              {isWindowMaximized ? (
+                <svg width="11" height="11" viewBox="0 0 11 11" fill="none" aria-hidden="true">
+                  <rect x="1.5" y="3.5" width="6" height="6" rx="1" stroke="currentColor" strokeWidth="1.1" />
+                  <path d="M3.5 3.5V2.3C3.5 1.85 3.85 1.5 4.3 1.5H8.7C9.15 1.5 9.5 1.85 9.5 2.3V6.7C9.5 7.15 9.15 7.5 8.7 7.5H7.5" stroke="currentColor" strokeWidth="1.1" />
+                </svg>
+              ) : (
+                <svg width="11" height="11" viewBox="0 0 11 11" fill="none" aria-hidden="true">
+                  <rect x="1.5" y="1.5" width="8" height="8" rx="1.2" stroke="currentColor" strokeWidth="1.1" />
+                </svg>
+              )}
+            </button>
+          </Tooltip>
+          <Tooltip content={messages.windowCloseTooltip} side="bottom">
+            <button
+              type="button"
+              className="arolia-window-btn arolia-window-btn-close"
+              aria-label={messages.windowCloseTooltip}
+              onClick={onCloseWindow}
+            >
+              <svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true">
+                <path
+                  d="M2 2L9 9M9 2L2 9"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          </Tooltip>
+        </div>
+      )}
     </header>
   );
 }
