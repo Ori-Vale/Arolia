@@ -18,8 +18,9 @@ PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 TAURI_DIR="${PROJECT_ROOT}/src-tauri"
 BUNDLE_DIR="${TAURI_DIR}/target/bundle"
 MACOS_BUNDLE_DIR="${BUNDLE_DIR}/macOS"
-ICON_SOURCE="${PROJECT_ROOT}/assets/Icon.png"
+ICON_SOURCE="${PROJECT_ROOT}/assets/icon/App_Icon.png"
 ICON_ICNS="${TAURI_DIR}/icons/icon.icns"
+DOC_ICON_ICNS="${TAURI_DIR}/icons/markdown.icns"
 APP_ICON_BUNDLE="${TAURI_DIR}/target/icons/AppIcon.icon"
 APP_BUNDLE_NAME="Arolia.app"
 
@@ -365,6 +366,13 @@ configure_macos_bundle_metadata() {
   /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:1 string en" "${info_plist}"
 
   mkdir -p "${resources_dir}/zh-Hans.lproj" "${resources_dir}/en.lproj"
+
+  if [[ -f "${DOC_ICON_ICNS}" ]]; then
+    cp "${DOC_ICON_ICNS}" "${resources_dir}/markdown.icns"
+    if /usr/libexec/PlistBuddy -c "Print :CFBundleDocumentTypes:0" "${info_plist}" >/dev/null 2>&1; then
+      plist_set_string "${info_plist}" "CFBundleDocumentTypes:0:CFBundleTypeIconFile" "markdown.icns"
+    fi
+  fi
 
   if [[ -f "${PROJECT_ROOT}/LICENSE" ]]; then
     cp "${PROJECT_ROOT}/LICENSE" "${resources_dir}/LICENSE"
