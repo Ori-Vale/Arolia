@@ -61,6 +61,54 @@ fn collect_supported_file_paths(paths: impl IntoIterator<Item = PathBuf>) -> Vec
     collected
 }
 
+/// 将主窗口取消最小化、显示并聚焦到前台（单实例唤醒与系统打开文件共用）。
+fn focus_main_window(app_handle: &AppHandle) {
+    if let Some(shown) = app_handle.try_state::<WindowShown>() {
+        shown.0.store(true, Ordering::SeqCst);
+    }
+    if let Some(win) = app_handle.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+/// 统一登记并分发外部传入的待打开文件：前端就绪则立即派发并唤醒窗口，否则写入队列等首帧领取。
+fn dispatch_open_files(app_handle: &AppHandle, paths: Vec<String>) {
+    if paths.is_empty() {
+        return;
+    }
+
+    // 系统文件关联与单实例转发都属可信入口，先登记再排队，前端领走读取前集合已就绪
+    if let Some(opened) = app_handle.try_state::<OpenedPaths>() {
+        for path in &paths {
+            opened.register(Path::new(path));
+        }
+    }
+
+    let Some(queue) = app_handle.try_state::<OpenFileQueue>() else {
+        return;
+    };
+    let should_emit = if let Ok(mut state) = queue.0.lock() {
+        if state.frontend_ready {
+            true
+        } else {
+            for path in &paths {
+                if !state.pending_paths.iter().any(|existing| existing == path) {
+                    state.pending_paths.push(path.clone());
+                }
+            }
+            false
+        }
+    } else {
+        false
+    };
+    if should_emit {
+        focus_main_window(app_handle);
+        let _ = app_handle.emit("arolia://open-files", paths);
+    }
+}
+
 /// 根据前端解析后的界面语言重建并同步系统菜单栏。
 #[tauri::command]
 fn sync_app_menu(app: AppHandle, locale: String) -> Result<(), String> {
@@ -289,6 +337,24 @@ pub fn run() {
     // 所有全局托管状态均在 Builder 阶段注册：`RunEvent::Opened` 等早期生命周期事件可能在 `setup()` 之前触发，
     // 统一提前托管可从根本上消除跨 FFI 回调读取 `state()` 时的时序 panic 隐患。
     let app = tauri::Builder::default()
+        // 单实例插件需最先注册：Windows / Linux 双击新文件时将路径转交已有主窗口并唤醒前台
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            let paths = collect_supported_file_paths(
+                args.into_iter()
+                    .skip(1)
+                    .filter(|arg| !arg.starts_with('-'))
+                    .map(|arg| {
+                        let raw = PathBuf::from(arg);
+                        if !raw.is_absolute() && !cwd.is_empty() {
+                            Path::new(&cwd).join(raw)
+                        } else {
+                            raw
+                        }
+                    }),
+            );
+            focus_main_window(app);
+            dispatch_open_files(app, paths);
+        }))
         .plugin(tauri_plugin_dialog::init())
         .manage(LiveWindowBounds(Mutex::new(WindowBounds::default())))
         .manage(WindowShown(AtomicBool::new(false)))
@@ -378,44 +444,7 @@ pub fn run() {
                 let paths = collect_supported_file_paths(
                     urls.into_iter().filter_map(|url| url.to_file_path().ok()),
                 );
-                if paths.is_empty() {
-                    return;
-                }
-
-                // 系统文件关联属可信入口，先登记再排队，前端领走读取前集合已就绪
-                if let Some(opened) = app_handle.try_state::<OpenedPaths>() {
-                    for path in &paths {
-                        opened.register(Path::new(path));
-                    }
-                }
-
-                let Some(queue) = app_handle.try_state::<OpenFileQueue>() else {
-                    return;
-                };
-                let should_emit = if let Ok(mut state) = queue.0.lock() {
-                    if state.frontend_ready {
-                        true
-                    } else {
-                        for path in &paths {
-                            if !state.pending_paths.iter().any(|existing| existing == path) {
-                                state.pending_paths.push(path.clone());
-                            }
-                        }
-                        false
-                    }
-                } else {
-                    false
-                };
-                if should_emit {
-                    if let Some(shown) = app_handle.try_state::<WindowShown>() {
-                        shown.0.store(true, Ordering::SeqCst);
-                    }
-                    if let Some(win) = app_handle.get_webview_window("main") {
-                        let _ = win.show();
-                        let _ = win.set_focus();
-                    }
-                    let _ = app_handle.emit("arolia://open-files", paths);
-                }
+                dispatch_open_files(app_handle, paths);
             }
             _ => {}
         }
