@@ -1095,19 +1095,11 @@
 }
 
 .arolia-diff-legend-item[data-kind="removed"] {
-  color: #c93b3b;
+  color: var(--diff-removed-text);
 }
 
 .arolia-diff-legend-item[data-kind="added"] {
-  color: #21834a;
-}
-
-:root[data-theme="dark"] .arolia-diff-legend-item[data-kind="removed"] {
-  color: #f07b7b;
-}
-
-:root[data-theme="dark"] .arolia-diff-legend-item[data-kind="added"] {
-  color: #6fd195;
+  color: var(--diff-added-text);
 }
 
 .arolia-diff-body {
@@ -1192,19 +1184,11 @@
 }
 
 .arolia-diff-line[data-kind="removed"] {
-  background: rgba(217, 56, 56, 0.085);
+  background: var(--diff-removed-surface);
 }
 
 .arolia-diff-line[data-kind="added"] {
-  background: rgba(34, 154, 84, 0.09);
-}
-
-:root[data-theme="dark"] .arolia-diff-line[data-kind="removed"] {
-  background: rgba(240, 100, 100, 0.14);
-}
-
-:root[data-theme="dark"] .arolia-diff-line[data-kind="added"] {
-  background: rgba(82, 204, 128, 0.14);
+  background: var(--diff-added-surface);
 }
 
 .arolia-diff-gutter {
@@ -1215,19 +1199,11 @@
 }
 
 .arolia-diff-line[data-kind="removed"] .arolia-diff-gutter {
-  color: #c93b3b;
+  color: var(--diff-removed-text);
 }
 
 .arolia-diff-line[data-kind="added"] .arolia-diff-gutter {
-  color: #21834a;
-}
-
-:root[data-theme="dark"] .arolia-diff-line[data-kind="removed"] .arolia-diff-gutter {
-  color: #f07b7b;
-}
-
-:root[data-theme="dark"] .arolia-diff-line[data-kind="added"] .arolia-diff-gutter {
-  color: #6fd195;
+  color: var(--diff-added-text);
 }
 
 .arolia-diff-text {
@@ -1400,11 +1376,7 @@
 }
 
 .arolia-findbar-count[data-empty="true"] {
-  color: #c93b3b;
-}
-
-:root[data-theme="dark"] .arolia-findbar-count[data-empty="true"] {
-  color: #f07b7b;
+  color: var(--search-empty-text);
 }
 
 .arolia-findbar-replace-actions {
@@ -1497,20 +1469,11 @@
 }
 
 .arolia-search-match {
-  background: rgba(245, 190, 48, 0.28);
+  background: var(--search-match-surface);
   border-radius: 3px;
 }
 
 .arolia-search-match-active {
-  background: rgba(245, 158, 11, 0.56);
-  box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.45);
-}
-
-:root[data-theme="dark"] .arolia-search-match {
-  background: rgba(245, 190, 48, 0.22);
-}
-
-:root[data-theme="dark"] .arolia-search-match-active {
-  background: rgba(245, 158, 11, 0.48);
-  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.55);
+  background: var(--search-match-active-surface);
+  box-shadow: 0 0 0 1px var(--search-match-active-ring);
 }

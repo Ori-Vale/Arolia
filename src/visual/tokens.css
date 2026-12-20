@@ -76,6 +76,16 @@
   --danger-text: #c92a2a;
   --danger-surface-hover: rgba(207, 46, 46, 0.14);
 
+  --diff-removed-text: #c93b3b;
+  --diff-added-text: #21834a;
+  --diff-removed-surface: rgba(217, 56, 56, 0.085);
+  --diff-added-surface: rgba(34, 154, 84, 0.09);
+
+  --search-match-surface: rgba(245, 190, 48, 0.28);
+  --search-match-active-surface: rgba(245, 158, 11, 0.56);
+  --search-match-active-ring: rgba(217, 119, 6, 0.45);
+  --search-empty-text: #c93b3b;
+
   --text-primary: #1d1d1f;
   --text-secondary: #515154;
   --text-muted: #86868b;
@@ -125,6 +135,16 @@
 
   --danger-text: #ff6961;
   --danger-surface-hover: rgba(255, 105, 97, 0.21);
+
+  --diff-removed-text: #f07b7b;
+  --diff-added-text: #6fd195;
+  --diff-removed-surface: rgba(240, 100, 100, 0.14);
+  --diff-added-surface: rgba(82, 204, 128, 0.14);
+
+  --search-match-surface: rgba(245, 190, 48, 0.22);
+  --search-match-active-surface: rgba(245, 158, 11, 0.48);
+  --search-match-active-ring: rgba(251, 191, 36, 0.55);
+  --search-empty-text: #f07b7b;
 
   --text-primary: rgba(255, 255, 255, 0.92);
   --text-secondary: rgba(255, 255, 255, 0.68);
