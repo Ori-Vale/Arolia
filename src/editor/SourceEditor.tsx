@@ -366,6 +366,11 @@ export function SourceEditor({
   // 多标签保活切换：恢复展示后刷新 CodeMirror 行测量与滚动定位
   useEffect(() => {
     if (!isActive) {
+      // 保活隐藏时主动失焦，避免隐藏的编辑器继续接收 ⌘Z 等键盘命令
+      const activeEl = document.activeElement;
+      if (activeEl instanceof HTMLElement && hostRef.current?.contains(activeEl)) {
+        activeEl.blur();
+      }
       return;
     }
     const view = viewRef.current;
@@ -453,6 +458,17 @@ export function SourceEditor({
           })),
         });
         syncSearchMatches(view);
+      },
+      getSelectedText: () => {
+        const view = viewRef.current;
+        if (!view) {
+          return "";
+        }
+        const { from, to, empty } = view.state.selection.main;
+        return empty ? "" : view.state.sliceDoc(from, to);
+      },
+      focusEditor: () => {
+        viewRef.current?.focus();
       },
     };
     searchHandleRef.current = handle;

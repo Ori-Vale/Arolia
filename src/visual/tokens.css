@@ -54,6 +54,7 @@
   --surface-chrome-translucent: rgba(255, 255, 255, 0.88);
   --surface-elevated: #ffffff;
   --surface-sidebar: #f7f7f8;
+  --surface-subpanel: rgba(0, 0, 0, 0.026);
   --surface-nav-active: rgba(0, 0, 0, 0.065);
   --surface-scrim: rgba(0, 0, 0, 0.20);
   --surface-tab-active: rgba(0, 0, 0, 0.055);
@@ -80,6 +81,7 @@
   --text-muted: #86868b;
   --text-accent: #0066cc;
   --alert-dot: #d97706;
+  --banner-alert-pulse: rgba(0, 102, 204, 0.085);
   --caret-color: #6e6e76;
 
   --scrollbar-thumb: rgba(0, 0, 0, 0.18);
@@ -102,6 +104,7 @@
   --surface-chrome-translucent: rgba(22, 22, 24, 0.88);
   --surface-elevated: #242428;
   --surface-sidebar: #1c1c1f;
+  --surface-subpanel: rgba(255, 255, 255, 0.036);
   --surface-nav-active: rgba(255, 255, 255, 0.09);
   --surface-scrim: rgba(0, 0, 0, 0.48);
   --surface-tab-active: rgba(255, 255, 255, 0.09);
@@ -128,6 +131,7 @@
   --text-muted: rgba(255, 255, 255, 0.44);
   --text-accent: #64a8ff;
   --alert-dot: #f59e0b;
+  --banner-alert-pulse: rgba(100, 168, 255, 0.14);
   --caret-color: #a1a1aa;
 
   --scrollbar-thumb: rgba(255, 255, 255, 0.18);

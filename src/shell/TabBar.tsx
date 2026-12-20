@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { List, Plus, Settings, X } from "lucide-react";
-import type { Messages } from "../localization/locale";
+import type { Messages } from "../localization/composer";
 import { SegmentedControl } from "./SegmentedControl";
 import { Tooltip } from "./Tooltip";
 

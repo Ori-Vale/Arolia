@@ -1,5 +1,5 @@
 // ===============================================================================================
-// 双语文案装配与语言解析 (localization/locale)
+// 双语文案装配与语言解析 (localization/composer)
 // ===============================================================================================
 // 职责：定义界面文案契约（Messages）与语言偏好解析规则，按解析结果装配对应语言的文案表与欢迎短文。
 // 边界：只负责装配与语言解析，具体文案内容分别放在 zh_CN.ts 与 en.ts，业务组件不在此文件之外硬编码自然语言文案。
@@ -125,6 +125,8 @@ export interface Messages {
   findNoMatches: string;
   replaceOneBtn: string;
   replaceAllBtn: string;
+  replaceOneTooltip: string;
+  replaceAllTooltip: string;
 }
 
 /// 将语言偏好解析为实际使用的双语键。

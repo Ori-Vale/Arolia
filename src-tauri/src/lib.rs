@@ -5,12 +5,13 @@
 // 边界：这里只连接各业务模块与窗口生命周期；具体文件与配置处理下沉到 files 与 settings。
 
 mod files;
+mod menu;
 mod settings;
 
 use files::{
     inspect_markdown_file, is_supported_markdown, open_external_url, read_markdown_file,
-    resolve_relative_path, reveal_in_finder, write_markdown_file, OpenedPaths,
-    SUPPORTED_MARKDOWN_EXTENSIONS,
+    resolve_relative_path, reveal_in_finder, strip_windows_verbatim_prefix, write_markdown_file,
+    OpenedPaths, SUPPORTED_MARKDOWN_EXTENSIONS,
 };
 use settings::{
     config_file_path, load_app_config, load_config_from_path, load_reading_state, save_app_config,
@@ -22,9 +23,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::menu::{
-    AboutMetadata, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder,
-};
 use tauri::{
     AppHandle, DragDropEvent, Emitter, LogicalPosition, LogicalSize, Manager, State, WindowEvent,
 };
@@ -53,7 +51,7 @@ fn collect_supported_file_paths(paths: impl IntoIterator<Item = PathBuf>) -> Vec
             continue;
         }
         let canonical = fs::canonicalize(&path).unwrap_or(path);
-        let text = canonical.to_string_lossy().into_owned();
+        let text = strip_windows_verbatim_prefix(&canonical.to_string_lossy());
         if !collected.iter().any(|existing| existing == &text) {
             collected.push(text);
         }
@@ -61,218 +59,10 @@ fn collect_supported_file_paths(paths: impl IntoIterator<Item = PathBuf>) -> Vec
     collected
 }
 
-/// 结合配置与系统环境变量判断初始菜单语言是否为简体中文（前端挂载后还会按真实 locale 再同步一次）。
-fn resolve_initial_is_zh(language_pref: &str) -> bool {
-    match language_pref {
-        "zh_CN" => true,
-        "en" => false,
-        _ => std::env::var("LC_ALL")
-            .or_else(|_| std::env::var("LANG"))
-            .map(|val| val.to_ascii_lowercase().starts_with("zh"))
-            .unwrap_or(false),
-    }
-}
-
-/// 创建中英双语桌面应用菜单，并为菜单命令设置快捷键。
-fn build_app_menu(app: &AppHandle, is_zh: bool) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    let pkg_info = app.package_info();
-    let about_metadata = AboutMetadata {
-        name: Some(pkg_info.name.clone()),
-        version: Some(pkg_info.version.to_string()),
-        copyright: app
-            .config()
-            .bundle
-            .copyright
-            .clone()
-            .or_else(|| Some("© Ori Vale".to_string())),
-        ..Default::default()
-    };
-    let about_item = PredefinedMenuItem::about(
-        app,
-        Some(if is_zh { "关于 Arolia" } else { "About Arolia" }),
-        Some(about_metadata),
-    )?;
-    let settings_item =
-        MenuItemBuilder::with_id("settings", if is_zh { "设置…" } else { "Settings…" })
-            .accelerator("CmdOrCtrl+,")
-            .build(app)?;
-    let services_item = PredefinedMenuItem::services(
-        app,
-        Some(if is_zh { "服务" } else { "Services" }),
-    )?;
-    let hide_item = PredefinedMenuItem::hide(
-        app,
-        Some(if is_zh { "隐藏 Arolia" } else { "Hide Arolia" }),
-    )?;
-    let hide_others_item = PredefinedMenuItem::hide_others(
-        app,
-        Some(if is_zh { "隐藏其他" } else { "Hide Others" }),
-    )?;
-    let show_all_item = PredefinedMenuItem::show_all(
-        app,
-        Some(if is_zh { "全部显示" } else { "Show All" }),
-    )?;
-    let quit_item =
-        MenuItemBuilder::with_id("quit", if is_zh { "退出 Arolia" } else { "Quit Arolia" })
-            .accelerator("CmdOrCtrl+Q")
-            .build(app)?;
-
-    let app_submenu = SubmenuBuilder::new(app, "Arolia")
-        .item(&about_item)
-        .separator()
-        .item(&settings_item)
-        .separator()
-        .item(&services_item)
-        .separator()
-        .item(&hide_item)
-        .item(&hide_others_item)
-        .item(&show_all_item)
-        .separator()
-        .item(&quit_item)
-        .build()?;
-
-    let new_item = MenuItemBuilder::with_id("new", if is_zh { "新建" } else { "New" })
-        .accelerator("CmdOrCtrl+N")
-        .build(app)?;
-    let open_item = MenuItemBuilder::with_id("open", if is_zh { "打开…" } else { "Open…" })
-        .accelerator("CmdOrCtrl+O")
-        .build(app)?;
-    let save_item = MenuItemBuilder::with_id("save", if is_zh { "保存" } else { "Save" })
-        .accelerator("CmdOrCtrl+S")
-        .build(app)?;
-    let save_as_item =
-        MenuItemBuilder::with_id("save_as", if is_zh { "另存为…" } else { "Save As…" })
-            .accelerator("CmdOrCtrl+Shift+S")
-            .build(app)?;
-    let close_tab_item = MenuItemBuilder::with_id(
-        "close_tab",
-        if is_zh { "关闭标签页" } else { "Close Tab" },
-    )
-    .accelerator("CmdOrCtrl+W")
-    .build(app)?;
-
-    let file_submenu = SubmenuBuilder::new(app, if is_zh { "文件" } else { "File" })
-        .item(&new_item)
-        .item(&open_item)
-        .separator()
-        .item(&save_item)
-        .item(&save_as_item)
-        .separator()
-        .item(&close_tab_item)
-        .build()?;
-
-    let undo_item = PredefinedMenuItem::undo(app, Some(if is_zh { "撤销" } else { "Undo" }))?;
-    let redo_item = PredefinedMenuItem::redo(app, Some(if is_zh { "重做" } else { "Redo" }))?;
-    let cut_item = PredefinedMenuItem::cut(app, Some(if is_zh { "剪切" } else { "Cut" }))?;
-    let copy_item = PredefinedMenuItem::copy(app, Some(if is_zh { "拷贝" } else { "Copy" }))?;
-    let paste_item = PredefinedMenuItem::paste(app, Some(if is_zh { "粘贴" } else { "Paste" }))?;
-    let select_all_item = PredefinedMenuItem::select_all(
-        app,
-        Some(if is_zh { "全选" } else { "Select All" }),
-    )?;
-    let find_item = MenuItemBuilder::with_id("find", if is_zh { "查找…" } else { "Find…" })
-        .accelerator("CmdOrCtrl+F")
-        .build(app)?;
-    let find_replace_item = MenuItemBuilder::with_id(
-        "find_replace",
-        if is_zh {
-            "查找与替换…"
-        } else {
-            "Find and Replace…"
-        },
-    )
-    .accelerator("CmdOrCtrl+Alt+F")
-    .build(app)?;
-
-    let edit_submenu = SubmenuBuilder::new(app, if is_zh { "编辑" } else { "Edit" })
-        .item(&undo_item)
-        .item(&redo_item)
-        .separator()
-        .item(&cut_item)
-        .item(&copy_item)
-        .item(&paste_item)
-        .item(&select_all_item)
-        .separator()
-        .item(&find_item)
-        .item(&find_replace_item)
-        .build()?;
-
-    let toggle_mode_item = MenuItemBuilder::with_id(
-        "toggle_mode",
-        if is_zh {
-            "切换排版 / 源码"
-        } else {
-            "Switch Rich / Source"
-        },
-    )
-    .accelerator("CmdOrCtrl+/")
-    .build(app)?;
-    let toggle_outline_item = MenuItemBuilder::with_id(
-        "toggle_outline",
-        if is_zh { "显示或隐藏大纲" } else { "Toggle Outline" },
-    )
-    .accelerator("CmdOrCtrl+\\")
-    .build(app)?;
-    let toggle_pathbar_item = MenuItemBuilder::with_id(
-        "toggle_pathbar",
-        if is_zh { "显示或隐藏路径栏" } else { "Toggle Path Bar" },
-    )
-    .accelerator("CmdOrCtrl+Alt+P")
-    .build(app)?;
-    let fullscreen_item = PredefinedMenuItem::fullscreen(
-        app,
-        Some(if is_zh { "进入全屏幕" } else { "Toggle Full Screen" }),
-    )?;
-
-    let view_submenu = SubmenuBuilder::new(app, if is_zh { "视图" } else { "View" })
-        .item(&toggle_mode_item)
-        .item(&toggle_outline_item)
-        .item(&toggle_pathbar_item)
-        .separator()
-        .item(&fullscreen_item)
-        .build()?;
-
-    let minimize_item =
-        PredefinedMenuItem::minimize(app, Some(if is_zh { "最小化" } else { "Minimize" }))?;
-    let maximize_item =
-        PredefinedMenuItem::maximize(app, Some(if is_zh { "缩放" } else { "Zoom" }))?;
-    let close_window_item = PredefinedMenuItem::close_window(
-        app,
-        Some(if is_zh { "关闭窗口" } else { "Close Window" }),
-    )?;
-
-    let window_submenu = SubmenuBuilder::new(app, if is_zh { "窗口" } else { "Window" })
-        .item(&minimize_item)
-        .item(&maximize_item)
-        .item(&close_window_item)
-        .build()?;
-
-    let show_welcome_item = MenuItemBuilder::with_id(
-        "show_welcome",
-        if is_zh { "显示欢迎页" } else { "Show Welcome" },
-    )
-    .build(app)?;
-
-    let help_submenu = SubmenuBuilder::new(app, if is_zh { "帮助" } else { "Help" })
-        .item(&show_welcome_item)
-        .build()?;
-
-    MenuBuilder::new(app)
-        .items(&[
-            &app_submenu,
-            &file_submenu,
-            &edit_submenu,
-            &view_submenu,
-            &window_submenu,
-            &help_submenu,
-        ])
-        .build()
-}
-
 /// 根据前端解析后的界面语言重建并同步系统菜单栏。
 #[tauri::command]
 fn sync_app_menu(app: AppHandle, locale: String) -> Result<(), String> {
-    let menu = build_app_menu(&app, locale == "zh_CN").map_err(|err| err.to_string())?;
+    let menu = menu::build_app_menu(&app, locale == "zh_CN").map_err(|err| err.to_string())?;
     app.set_menu(menu).map_err(|err| err.to_string())?;
     Ok(())
 }
@@ -516,8 +306,8 @@ pub fn run() {
                 }
             }
 
-            let is_zh = resolve_initial_is_zh(&initial_config.general.language);
-            let menu = build_app_menu(app.handle(), is_zh)?;
+            let is_zh = menu::resolve_initial_is_zh(&initial_config.general.language);
+            let menu = menu::build_app_menu(app.handle(), is_zh)?;
             app.set_menu(menu)?;
             restore_main_window(app.handle(), &initial_config.window);
             Ok(())

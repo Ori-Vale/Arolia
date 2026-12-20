@@ -6,7 +6,7 @@
 
 import { Fragment } from "react";
 import type { WordCountStats } from "../editor/wordCount";
-import type { Messages } from "../localization/locale";
+import type { Messages } from "../localization/composer";
 import { Tooltip } from "./Tooltip";
 
 export interface PathBarProps {

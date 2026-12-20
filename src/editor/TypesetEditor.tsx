@@ -33,7 +33,7 @@ import {
 } from "../bridge/files";
 import type { LinkOpenMode } from "../bridge/settings";
 import { openExternalUrl } from "../bridge/platform";
-import type { Messages } from "../localization/locale";
+import type { Messages } from "../localization/composer";
 import {
   TOOLTIP_SHOW_DELAY_MS,
   TooltipBubble,
@@ -47,6 +47,11 @@ import {
   type SearchQueryState,
   type TextMatchRange,
 } from "./findReplace";
+import {
+  joinFrontmatter,
+  splitFrontmatter,
+  type FrontmatterJoinState,
+} from "./frontmatter";
 
 export interface TypesetEditorProps {
   initialContent: string;
@@ -574,7 +579,6 @@ function createShortColumnPlugin(): Plugin {
 // ---------------------------------------------------------------------------------------------
 
 const CARET_HEIGHT_RATIO = 1.24; // 光标高度相对当前字号的倍率，恒定不随行盒跳动
-const CARET_TEXT_GAP_PX = 1.5; // 光标与前一个字符之间的微间跑 (px)
 
 interface CaretRefs {
   caret: () => HTMLDivElement | null;
@@ -616,8 +620,7 @@ function createCaretPlugin(refs: CaretRefs): Plugin {
     const height = Math.round(fontSize * CARET_HEIGHT_RATIO);
 
     const stageRect = stage.getBoundingClientRect();
-    const gap = selection.$from.parentOffset > 0 ? CARET_TEXT_GAP_PX : 0;
-    const x = coords.left - stageRect.left + gap;
+    const x = coords.left - stageRect.left;
     const y = (coords.top + coords.bottom) / 2 - stageRect.top - height / 2;
 
     caret.style.height = `${height}px`;
@@ -692,18 +695,18 @@ function scrollProseMatchIntoView(view: EditorView, match: TextMatchRange) {
   }
 }
 
-interface RichSearchPluginState {
+interface TypesetSearchPluginState {
   query: string;
   caseSensitive: boolean;
   matches: TextMatchRange[];
   activeIndex: number;
 }
 
-type RichSearchMeta =
+type TypesetSearchMeta =
   | { type: "setQuery"; query: string; caseSensitive: boolean; cursorPos: number }
   | { type: "setActiveIndex"; activeIndex: number };
 
-const searchHighlightPluginKey = new PluginKey<RichSearchPluginState>("arolia-search-highlight");
+const searchHighlightPluginKey = new PluginKey<TypesetSearchPluginState>("arolia-search-highlight");
 
 function collectDocMatches(
   doc: ProseMirrorNode,
@@ -761,7 +764,7 @@ function createSearchHighlightPlugin(
 ) {
   let prevTotal = -1;
   let prevActive = -2;
-  const emitSummary = (state: RichSearchPluginState) => {
+  const emitSummary = (state: TypesetSearchPluginState) => {
     if (state.matches.length !== prevTotal || state.activeIndex !== prevActive) {
       prevTotal = state.matches.length;
       prevActive = state.activeIndex;
@@ -772,7 +775,7 @@ function createSearchHighlightPlugin(
     }
   };
 
-  return new Plugin<RichSearchPluginState>({
+  return new Plugin<TypesetSearchPluginState>({
     key: searchHighlightPluginKey,
     state: {
       init: () => ({
@@ -782,7 +785,7 @@ function createSearchHighlightPlugin(
         activeIndex: -1,
       }),
       apply: (tr, prev, _oldState, newState) => {
-        const meta = tr.getMeta(searchHighlightPluginKey) as RichSearchMeta | undefined;
+        const meta = tr.getMeta(searchHighlightPluginKey) as TypesetSearchMeta | undefined;
         let nextState = prev;
 
         if (meta?.type === "setQuery") {
@@ -869,6 +872,8 @@ export function TypesetEditor({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const frontmatterBoxRef = useRef<HTMLDivElement | null>(null);
+  const frontmatterInputRef = useRef<HTMLTextAreaElement | null>(null);
   const caretRef = useRef<HTMLDivElement | null>(null);
   const composingRef = useRef(false);
   const editorRef = useRef<Editor | null>(null);
@@ -878,7 +883,25 @@ export function TypesetEditor({
   const restoredInitialScrollRef = useRef(!(initialScrollRatio > 0));
   const lastKnownScrollTopRef = useRef(0);
   const syncScrollRef = useRef<(() => void) | null>(null);
-  const [isEmpty, setIsEmpty] = useState(() => initialContent.trim().length === 0);
+  const initialPartsRef = useRef<ReturnType<typeof splitFrontmatter> | null>(null);
+  if (initialPartsRef.current === null) {
+    initialPartsRef.current = splitFrontmatter(initialContent);
+  }
+  const frontmatterRef = useRef<FrontmatterJoinState>({
+    hasFrontmatter: initialPartsRef.current.hasFrontmatter,
+    originalRawPrefix: initialPartsRef.current.rawPrefix,
+    yamlBody: initialPartsRef.current.yamlBody,
+    eol: initialPartsRef.current.eol,
+    trailingBreak: initialPartsRef.current.trailingBreak,
+    edited: false,
+  });
+  const latestBodyRef = useRef(initialPartsRef.current.body);
+  const [frontmatterText, setFrontmatterText] = useState(
+    () => initialPartsRef.current?.yamlBody ?? ""
+  );
+  const [isEmpty, setIsEmpty] = useState(
+    () => (initialPartsRef.current?.body ?? initialContent).trim().length === 0
+  );
   const [editorTooltip, setEditorTooltip] = useState<EditorTooltipState | null>(null);
 
   const isActiveRef = useRef(isActive);
@@ -922,7 +945,7 @@ export function TypesetEditor({
     Editor.make()
       .config((ctx) => {
         ctx.set(rootCtx, host);
-        ctx.set(defaultValueCtx, initialContent);
+        ctx.set(defaultValueCtx, latestBodyRef.current);
         ctx.set(listenerConfigCtx, { debounce: LISTENER_DEBOUNCE_MS });
         ctx.update(remarkStringifyOptionsCtx, (prev) => ({
           ...prev,
@@ -985,8 +1008,9 @@ export function TypesetEditor({
             return;
           }
           if (markdown !== prevMarkdown) {
+            latestBodyRef.current = markdown;
             setIsEmpty(markdown.trim().length === 0);
-            onChangeRef.current(markdown);
+            onChangeRef.current(joinFrontmatter(frontmatterRef.current, markdown));
           }
         });
       })
@@ -1017,7 +1041,7 @@ export function TypesetEditor({
               query: initialSearch.query,
               caseSensitive: initialSearch.caseSensitive,
               cursorPos: view.state.selection.from,
-            } satisfies RichSearchMeta);
+            } satisfies TypesetSearchMeta);
             view.dispatch(tr);
           } else {
             onSearchSummaryChangeRef.current?.({ total: 0, activeIndex: -1 });
@@ -1151,6 +1175,14 @@ export function TypesetEditor({
       if (caretRef.current) {
         caretRef.current.dataset.visible = "false";
       }
+      // 保活隐藏时主动失焦，避免隐藏的编辑器继续接收 ⌘Z 等键盘命令
+      const activeEl = document.activeElement;
+      if (
+        activeEl instanceof HTMLElement &&
+        (hostRef.current?.contains(activeEl) || frontmatterBoxRef.current?.contains(activeEl))
+      ) {
+        activeEl.blur();
+      }
       return;
     }
     const rafId = window.requestAnimationFrame(() => {
@@ -1224,7 +1256,7 @@ export function TypesetEditor({
           query,
           caseSensitive,
           cursorPos: view.state.selection.from,
-        } satisfies RichSearchMeta);
+        } satisfies TypesetSearchMeta);
         view.dispatch(tr);
         const pluginState = searchHighlightPluginKey.getState(view.state);
         if (pluginState && pluginState.activeIndex >= 0) {
@@ -1261,7 +1293,7 @@ export function TypesetEditor({
           view.state.tr.setMeta(searchHighlightPluginKey, {
             type: "setActiveIndex",
             activeIndex: nextIndex,
-          } satisfies RichSearchMeta)
+          } satisfies TypesetSearchMeta)
         );
         const match = current.matches[nextIndex];
         if (match) {
@@ -1319,6 +1351,38 @@ export function TypesetEditor({
           view.dispatch(tr);
         });
       },
+      getSelectedText: () => {
+        const editor = editorRef.current;
+        if (!editor) {
+          return "";
+        }
+        let selected = "";
+        try {
+          editor.action((ctx) => {
+            const view = ctx.get(editorViewCtx);
+            const { from, to, empty } = view.state.selection;
+            if (!empty) {
+              selected = view.state.doc.textBetween(from, to, "\n");
+            }
+          });
+        } catch {
+          return "";
+        }
+        return selected;
+      },
+      focusEditor: () => {
+        const editor = editorRef.current;
+        if (!editor) {
+          return;
+        }
+        try {
+          editor.action((ctx) => {
+            ctx.get(editorViewCtx).focus();
+          });
+        } catch {
+          // 编辑器尚未就绪时跳过聚焦
+        }
+      },
     };
     searchHandleRef.current = handle;
     return () => {
@@ -1367,7 +1431,10 @@ export function TypesetEditor({
     if (inScrollbar) {
       return;
     }
-    if (event.target instanceof Node && host.contains(event.target)) {
+    if (
+      event.target instanceof Node &&
+      (host.contains(event.target) || frontmatterBoxRef.current?.contains(event.target))
+    ) {
       return;
     }
     event.preventDefault();
@@ -1480,16 +1547,51 @@ export function TypesetEditor({
     }, TOOLTIP_SHOW_DELAY_MS);
   };
 
+  // 自动撑开 YAML Frontmatter 编辑框高度，确保元数据头始终完整显示不被裁切
+  useEffect(() => {
+    const el = frontmatterInputRef.current;
+    if (!el) {
+      return;
+    }
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [frontmatterText, isActive]);
+
+  const handleFrontmatterChange = (nextYaml: string) => {
+    frontmatterRef.current = {
+      ...frontmatterRef.current,
+      yamlBody: nextYaml,
+      edited: true,
+    };
+    setFrontmatterText(nextYaml);
+    onChangeRef.current(joinFrontmatter(frontmatterRef.current, latestBodyRef.current));
+  };
+
   return (
     <div
       ref={viewportRef}
       className="arolia-scroll-viewport"
       onMouseDown={handleViewportMouseDown}
     >
-      <div ref={stageRef} className="arolia-rich-stage" data-welcome={isWelcomeLayout}>
+      <div ref={stageRef} className="arolia-typeset-stage" data-welcome={isWelcomeLayout}>
+        {frontmatterRef.current.hasFrontmatter && (
+          <div ref={frontmatterBoxRef} className="arolia-frontmatter">
+            <div className="arolia-frontmatter-label">YAML</div>
+            <textarea
+              ref={frontmatterInputRef}
+              className="arolia-frontmatter-input"
+              value={frontmatterText}
+              readOnly={readOnly}
+              spellCheck={false}
+              rows={1}
+              aria-label="YAML Frontmatter"
+              onChange={(event) => handleFrontmatterChange(event.target.value)}
+            />
+          </div>
+        )}
         <div
           ref={hostRef}
-          className="arolia-rich-host"
+          className="arolia-typeset-host"
           data-empty={!readOnly && isEmpty}
           data-readonly={readOnly}
           data-placeholder={messages.editorPlaceholder}

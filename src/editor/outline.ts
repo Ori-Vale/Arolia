@@ -4,6 +4,8 @@
 // 职责：从 Markdown 原文提取 ATX 标题层级，供大纲浮层展示与跳转定位使用。
 // 边界：跳过代码块围栏内的伪标题；不构造持久索引，随内容即时计算。
 
+import { countFrontmatterLines } from "./frontmatter";
+
 export interface OutlineItem {
   level: number;
   text: string;
@@ -20,11 +22,12 @@ const FENCE_PATTERN = /^(\s*)(`{3,}|~{3,})/;
 export function extractOutline(markdown: string): OutlineItem[] {
   const lines = markdown.split(/\r?\n/);
   const items: OutlineItem[] = [];
+  const startIndex = countFrontmatterLines(lines);
   let inFence = false;
   let fenceChar = "";
   let fenceLength = 0;
 
-  for (let i = 0; i < lines.length; i += 1) {
+  for (let i = startIndex; i < lines.length; i += 1) {
     const line = lines[i];
     const fenceMatch = line.match(FENCE_PATTERN);
 

@@ -137,12 +137,31 @@ pub fn is_supported_markdown(path: &Path) -> bool {
         .any(|candidate| ext.eq_ignore_ascii_case(candidate))
 }
 
+/// 剥离 Windows `fs::canonicalize` 附加的逐字路径前缀（`\\?\` 与 `\\?\UNC\`），避免污染界面展示。
+pub fn strip_windows_verbatim_prefix(raw: &str) -> String {
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{}", rest);
+    }
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        return rest.to_string();
+    }
+    raw.to_string()
+}
+
 /// 把文件路径拆成几段，供窗口底部的路径栏显示。
 ///
-/// 如果文件在用户主目录里，用 `~` 代替较长的主目录路径。
+/// 如果文件在用户主目录里，用 `~` 代替较长的主目录路径（Windows 自动回退读取 `USERPROFILE`），
+/// 并在非主目录路径下保留盘符前缀避免丢失位置信息。
 pub fn split_path_segments(path: &Path) -> Vec<String> {
-    if let Some(home_dir) = std::env::var_os("HOME").map(PathBuf::from) {
-        if let Ok(relative) = path.strip_prefix(&home_dir) {
+    let cleaned_string = strip_windows_verbatim_prefix(&path.to_string_lossy());
+    let cleaned_path = Path::new(&cleaned_string);
+    let home_dir = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    if let Some(home_dir) = home_dir {
+        let cleaned_home_str = strip_windows_verbatim_prefix(&home_dir.to_string_lossy());
+        let cleaned_home = Path::new(&cleaned_home_str);
+        if let Ok(relative) = cleaned_path.strip_prefix(cleaned_home) {
             let mut segments = Vec::new();
             segments.push("~".to_string());
             for component in relative.components() {
@@ -155,14 +174,23 @@ pub fn split_path_segments(path: &Path) -> Vec<String> {
     }
 
     let mut segments = Vec::new();
-    for component in path.components() {
-        if let Component::Normal(part) = component {
-            segments.push(part.to_string_lossy().into_owned());
+    for component in cleaned_path.components() {
+        match component {
+            Component::Prefix(prefix) => {
+                let text = strip_windows_verbatim_prefix(&prefix.as_os_str().to_string_lossy());
+                if !text.is_empty() {
+                    segments.push(text);
+                }
+            }
+            Component::Normal(part) => {
+                segments.push(part.to_string_lossy().into_owned());
+            }
+            _ => {}
         }
     }
 
     if segments.is_empty() {
-        segments.push(path.to_string_lossy().into_owned());
+        segments.push(cleaned_string);
     }
     segments
 }
@@ -207,7 +235,7 @@ fn read_markdown_file_inner(path: String) -> Result<FilePayload, String> {
         .unwrap_or_else(|| "Untitled.md".to_string());
 
     Ok(FilePayload {
-        path: canonical.to_string_lossy().into_owned(),
+        path: strip_windows_verbatim_prefix(&canonical.to_string_lossy()),
         file_name,
         path_segments: split_path_segments(&canonical),
         content,
@@ -471,8 +499,8 @@ mod tests {
 
     #[test]
     fn splits_non_home_path_into_clean_segments() {
-        let segments = split_path_segments(Path::new("/tmp/arolia/specimen.md"));
-        assert_eq!(segments, vec!["tmp", "arolia", "specimen.md"]);
+        let segments = split_path_segments(Path::new("/tmp/arolia/sample.md"));
+        assert_eq!(segments, vec!["tmp", "arolia", "sample.md"]);
     }
 
     #[test]
@@ -653,5 +681,21 @@ mod tests {
         assert_eq!(updated_sig.len, Some(20));
 
         let _ = fs::remove_file(&test_path);
+    }
+
+    #[test]
+    fn strips_windows_verbatim_prefix_safely() {
+        assert_eq!(
+            strip_windows_verbatim_prefix(r"\\?\C:\Users\Ori\note.md"),
+            r"C:\Users\Ori\note.md"
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(r"\\?\UNC\server\share\note.md"),
+            r"\\server\share\note.md"
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix("/Users/orivale/note.md"),
+            "/Users/orivale/note.md"
+        );
     }
 }

@@ -19,6 +19,8 @@ export interface EditorSearchHandle {
   findPrev: () => void;
   replaceCurrent: (replacement: string) => void;
   replaceAll: (replacement: string) => void;
+  getSelectedText: () => string;
+  focusEditor: () => void;
 }
 
 export interface TextMatchRange {

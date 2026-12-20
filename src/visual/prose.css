@@ -8,23 +8,23 @@
 /* ---------------------------------------------------------------------------------------------
  * 正文画布容器（居中限宽、欢迎页下移、空态占位）
  * --------------------------------------------------------------------------------------------- */
-.arolia-rich-stage {
+.arolia-typeset-stage {
   position: relative;
   width: 100%;
   max-width: var(--reading-max-width);
   margin: 0 auto;
 }
 
-.arolia-rich-stage[data-welcome="true"] {
+.arolia-typeset-stage[data-welcome="true"] {
   padding-top: clamp(44px, 11vh, 108px);
 }
 
-.arolia-rich-host {
+.arolia-typeset-host {
   position: relative;
   width: 100%;
 }
 
-.arolia-rich-host[data-empty="true"]::before {
+.arolia-typeset-host[data-empty="true"]::before {
   content: attr(data-placeholder);
   position: absolute;
   top: 0;
@@ -42,7 +42,7 @@
 /* ---------------------------------------------------------------------------------------------
  * 代码块顶栏（无缝融于代码区底色，控件圆角与全应用保持一致）
  * --------------------------------------------------------------------------------------------- */
-.arolia-rich-host .ProseMirror .arolia-codeblock {
+.arolia-typeset-host .ProseMirror .arolia-codeblock {
   margin: 1.25em 0;
   border-radius: 12px;
   background: var(--surface-code-block);
@@ -119,7 +119,7 @@
   border-color: var(--border-subtle);
 }
 
-.arolia-rich-host .ProseMirror .arolia-codeblock-pre {
+.arolia-typeset-host .ProseMirror .arolia-codeblock-pre {
   margin: 0;
   padding: 10px 16px 15px;
   border: none;
@@ -152,12 +152,12 @@
   background-color: var(--scrollbar-thumb);
 }
 
-.arolia-rich-host .ProseMirror .arolia-codeblock[data-wrap="true"] .arolia-codeblock-pre {
+.arolia-typeset-host .ProseMirror .arolia-codeblock[data-wrap="true"] .arolia-codeblock-pre {
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.arolia-rich-host .ProseMirror .arolia-codeblock-pre code {
+.arolia-typeset-host .ProseMirror .arolia-codeblock-pre code {
   padding: 0;
   border: none;
   background: transparent;
@@ -167,7 +167,7 @@
 /* ---------------------------------------------------------------------------------------------
  * Milkdown (ProseMirror) 排版规则：GitHub 文档清爽感 + 光学字距/行距阶梯
  * --------------------------------------------------------------------------------------------- */
-.arolia-rich-host .ProseMirror {
+.arolia-typeset-host .ProseMirror {
   position: relative;
   min-height: calc(100vh - 180px);
   outline: none;
@@ -184,20 +184,20 @@
   letter-spacing: var(--reading-letter-spacing);
 }
 
-.arolia-rich-host .ProseMirror > *:first-child {
+.arolia-typeset-host .ProseMirror > *:first-child {
   margin-top: 0;
 }
 
-.arolia-rich-host .ProseMirror h1,
-.arolia-rich-host .ProseMirror h2,
-.arolia-rich-host .ProseMirror h3,
-.arolia-rich-host .ProseMirror h4,
-.arolia-rich-host .ProseMirror h5,
-.arolia-rich-host .ProseMirror h6 {
+.arolia-typeset-host .ProseMirror h1,
+.arolia-typeset-host .ProseMirror h2,
+.arolia-typeset-host .ProseMirror h3,
+.arolia-typeset-host .ProseMirror h4,
+.arolia-typeset-host .ProseMirror h5,
+.arolia-typeset-host .ProseMirror h6 {
   color: var(--text-primary);
 }
 
-.arolia-rich-host .ProseMirror h1 {
+.arolia-typeset-host .ProseMirror h1 {
   font-size: 1.75em;
   line-height: 1.25;
   letter-spacing: -0.025em;
@@ -205,7 +205,7 @@
   margin: 1.5em 0 0.75em;
 }
 
-.arolia-rich-host .ProseMirror h2 {
+.arolia-typeset-host .ProseMirror h2 {
   font-size: 1.38em;
   line-height: 1.3;
   letter-spacing: -0.02em;
@@ -213,7 +213,7 @@
   margin: 1.8em 0 0.65em;
 }
 
-.arolia-rich-host .ProseMirror h3 {
+.arolia-typeset-host .ProseMirror h3 {
   font-size: 1.16em;
   line-height: 1.35;
   letter-spacing: -0.012em;
@@ -221,7 +221,7 @@
   margin: 1.45em 0 0.5em;
 }
 
-.arolia-rich-host .ProseMirror h4 {
+.arolia-typeset-host .ProseMirror h4 {
   font-size: 1.02em;
   line-height: 1.4;
   letter-spacing: -0.005em;
@@ -229,7 +229,7 @@
   margin: 1.2em 0 0.4em;
 }
 
-.arolia-rich-host .ProseMirror h5 {
+.arolia-typeset-host .ProseMirror h5 {
   font-size: 0.94em;
   line-height: 1.45;
   font-weight: 600;
@@ -237,7 +237,7 @@
   margin: 1em 0 0.35em;
 }
 
-.arolia-rich-host .ProseMirror h6 {
+.arolia-typeset-host .ProseMirror h6 {
   font-size: 0.9em;
   line-height: 1.45;
   font-weight: 500;
@@ -245,11 +245,11 @@
   margin: 0.9em 0 0.3em;
 }
 
-.arolia-rich-host .ProseMirror p {
+.arolia-typeset-host .ProseMirror p {
   margin: 0 0 1.05em;
 }
 
-.arolia-rich-host .ProseMirror a {
+.arolia-typeset-host .ProseMirror a {
   color: var(--text-accent);
   cursor: pointer;
   text-decoration: underline;
@@ -257,11 +257,11 @@
   text-decoration-thickness: 1px;
 }
 
-.arolia-rich-host[data-readonly="true"] .ProseMirror {
+.arolia-typeset-host[data-readonly="true"] .ProseMirror {
   cursor: auto;
 }
 
-.arolia-rich-host[data-composing="true"] .ProseMirror {
+.arolia-typeset-host[data-composing="true"] .ProseMirror {
   caret-color: var(--caret-color);
 }
 
@@ -341,7 +341,7 @@
   border-radius: var(--radius-md);
 }
 
-.arolia-rich-host .ProseMirror blockquote {
+.arolia-typeset-host .ProseMirror blockquote {
   margin: 1.25em 0;
   padding: 0.1em 0 0.1em 1.05em;
   border-left: 3px solid var(--border-quote);
@@ -349,43 +349,43 @@
   color: var(--text-secondary);
 }
 
-.arolia-rich-host .ProseMirror blockquote > p {
+.arolia-typeset-host .ProseMirror blockquote > p {
   margin: 0 0 0.65em;
 }
 
-.arolia-rich-host .ProseMirror blockquote > p:last-child {
+.arolia-typeset-host .ProseMirror blockquote > p:last-child {
   margin-bottom: 0;
 }
 
-.arolia-rich-host .ProseMirror ul,
-.arolia-rich-host .ProseMirror ol {
+.arolia-typeset-host .ProseMirror ul,
+.arolia-typeset-host .ProseMirror ol {
   margin: 0.4em 0 1.05em;
   padding-left: 1.5em;
 }
 
-.arolia-rich-host .ProseMirror li {
+.arolia-typeset-host .ProseMirror li {
   margin: 0.26em 0;
 }
 
-.arolia-rich-host .ProseMirror li::marker {
+.arolia-typeset-host .ProseMirror li::marker {
   color: var(--text-muted);
 }
 
-.arolia-rich-host .ProseMirror li > p {
+.arolia-typeset-host .ProseMirror li > p {
   margin: 0;
 }
 
-.arolia-rich-host .ProseMirror li > p + p {
+.arolia-typeset-host .ProseMirror li > p + p {
   margin-top: 0.45em;
 }
 
-.arolia-rich-host .ProseMirror li > ul,
-.arolia-rich-host .ProseMirror li > ol {
+.arolia-typeset-host .ProseMirror li > ul,
+.arolia-typeset-host .ProseMirror li > ol {
   margin: 0.22em 0 0.22em;
   padding-left: 1.35em;
 }
 
-.arolia-rich-host .ProseMirror code {
+.arolia-typeset-host .ProseMirror code {
   font-family: var(--font-mono);
   font-size: 0.87em;
   padding: 0.15em 0.42em;
@@ -394,7 +394,7 @@
   background: var(--surface-code-inline);
 }
 
-.arolia-rich-host .ProseMirror pre {
+.arolia-typeset-host .ProseMirror pre {
   margin: 1.25em 0;
   padding: 16px 18px;
   border-radius: var(--radius-md);
@@ -406,20 +406,20 @@
   line-height: 1.62;
 }
 
-.arolia-rich-host .ProseMirror pre code {
+.arolia-typeset-host .ProseMirror pre code {
   padding: 0;
   border: none;
   background: transparent;
   font-size: inherit;
 }
 
-.arolia-rich-host .ProseMirror hr {
+.arolia-typeset-host .ProseMirror hr {
   border: none;
   border-top: 1px solid var(--border-hairline);
   margin: 1.85em 0;
 }
 
-.arolia-rich-host .ProseMirror table {
+.arolia-typeset-host .ProseMirror table {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
@@ -431,8 +431,8 @@
   line-height: 1.55;
 }
 
-.arolia-rich-host .ProseMirror th,
-.arolia-rich-host .ProseMirror td {
+.arolia-typeset-host .ProseMirror th,
+.arolia-typeset-host .ProseMirror td {
   padding: 10px 14px;
   min-width: 6.4em;
   border-bottom: 1px solid var(--border-hairline);
@@ -440,7 +440,7 @@
   vertical-align: top;
 }
 
-.arolia-rich-host .ProseMirror th {
+.arolia-typeset-host .ProseMirror th {
   font-weight: 600;
   background: var(--surface-table-header);
   border-top: none;
@@ -448,28 +448,71 @@
 }
 
 /* 短内容列（如“阶段”“状态”）一行排完，由编辑器装饰插件标记 */
-.arolia-rich-host .ProseMirror th.arolia-col-short,
-.arolia-rich-host .ProseMirror td.arolia-col-short {
+.arolia-typeset-host .ProseMirror th.arolia-col-short,
+.arolia-typeset-host .ProseMirror td.arolia-col-short {
   white-space: nowrap;
 }
 
-.arolia-rich-host .ProseMirror th > p,
-.arolia-rich-host .ProseMirror td > p {
+.arolia-typeset-host .ProseMirror th > p,
+.arolia-typeset-host .ProseMirror td > p {
   margin: 0;
 }
 
-.arolia-rich-host .ProseMirror th > p + p,
-.arolia-rich-host .ProseMirror td > p + p {
+.arolia-typeset-host .ProseMirror th > p + p,
+.arolia-typeset-host .ProseMirror td > p + p {
   margin-top: 0.45em;
 }
 
-.arolia-rich-host .ProseMirror tbody tr:last-child td {
+.arolia-typeset-host .ProseMirror tbody tr:last-child td {
   border-bottom: none;
 }
 
-.arolia-rich-host .ProseMirror img {
+.arolia-typeset-host .ProseMirror img {
   max-width: 100%;
   border-radius: var(--radius-md);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * YAML Frontmatter 无损展示与编辑区块
+ * --------------------------------------------------------------------------------------------- */
+.arolia-frontmatter {
+  width: 100%;
+  max-width: var(--reading-max-width);
+  margin: 0 auto 24px;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-code-block);
+}
+
+.arolia-frontmatter-label {
+  margin-bottom: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.arolia-frontmatter-input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.62;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+}
+
+.arolia-frontmatter-input:focus {
+  color: var(--text-primary);
 }
 
 /* ---------------------------------------------------------------------------------------------
@@ -495,15 +538,17 @@
 /* ---------------------------------------------------------------------------------------------
  * 手动切换浅色/深色外观的编辑器表面交叉淡变
  * --------------------------------------------------------------------------------------------- */
-:root[data-theme-switching="true"] .arolia-rich-host .ProseMirror,
-:root[data-theme-switching="true"] .arolia-rich-host .ProseMirror code,
-:root[data-theme-switching="true"] .arolia-rich-host .ProseMirror blockquote,
-:root[data-theme-switching="true"] .arolia-rich-host .ProseMirror table,
-:root[data-theme-switching="true"] .arolia-rich-host .ProseMirror th,
-:root[data-theme-switching="true"] .arolia-rich-host .ProseMirror td,
+:root[data-theme-switching="true"] .arolia-typeset-host .ProseMirror,
+:root[data-theme-switching="true"] .arolia-typeset-host .ProseMirror code,
+:root[data-theme-switching="true"] .arolia-typeset-host .ProseMirror blockquote,
+:root[data-theme-switching="true"] .arolia-typeset-host .ProseMirror table,
+:root[data-theme-switching="true"] .arolia-typeset-host .ProseMirror th,
+:root[data-theme-switching="true"] .arolia-typeset-host .ProseMirror td,
 :root[data-theme-switching="true"] .arolia-codeblock,
 :root[data-theme-switching="true"] .arolia-codeblock-lang,
 :root[data-theme-switching="true"] .arolia-codeblock-btn,
+:root[data-theme-switching="true"] .arolia-frontmatter,
+:root[data-theme-switching="true"] .arolia-frontmatter-input,
 :root[data-theme-switching="true"] .arolia-source-host .cm-editor,
 :root[data-theme-switching="true"] .arolia-source-host .cm-gutters {
   transition-property: background-color, color, border-color, box-shadow;

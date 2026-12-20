@@ -394,23 +394,27 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-left: 6px;
-  padding-left: 14px;
-  border-left: 1px solid var(--border-hairline);
-}
-
-.arolia-setting-subrows[data-open="true"] .arolia-setting-subrows-inner {
-  overflow: visible;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-subpanel);
 }
 
 .arolia-setting-subrow {
   color: var(--text-secondary);
+  font-size: 12.5px;
+  min-height: 34px;
 }
 
 .arolia-setting-subrow .arolia-setting-row {
   color: var(--text-secondary);
+  font-size: 12.5px;
   min-height: 34px;
+}
+
+.arolia-setting-subrow .arolia-segmented-item {
+  font-size: 11.5px;
+  padding: 0 9px;
 }
 
 /* ---------------------------------------------------------------------------------------------
@@ -942,8 +946,8 @@
   pointer-events: none;
   flex-shrink: 0;
   transition:
-    grid-template-rows var(--motion-micro),
-    opacity var(--motion-micro);
+    grid-template-rows var(--motion-panel-ease),
+    opacity var(--motion-panel-ease);
 }
 
 .arolia-external-banner-wrap[data-open="true"] {
@@ -967,6 +971,21 @@
   background: var(--surface-sidebar);
   font-size: 12.5px;
   color: var(--text-secondary);
+}
+
+/* 温和的冷色纯色呼吸提示在所有动效档位（含「减弱」）均保留，避免漏掉重要文件变动提醒 */
+.arolia-external-banner[data-pulsing="true"] {
+  animation: arolia-banner-pulse 1350ms ease-in-out 3;
+}
+
+@keyframes arolia-banner-pulse {
+  0%,
+  100% {
+    background-color: var(--surface-sidebar);
+  }
+  50% {
+    background-color: var(--banner-alert-pulse);
+  }
 }
 
 .arolia-external-banner-text {
@@ -1109,14 +1128,51 @@
   color: var(--text-muted);
 }
 
-.arolia-diff-hunk {
+.arolia-diff-hunk-wrap {
   flex-shrink: 0;
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-bottom: 0;
+  transition:
+    grid-template-rows var(--motion-panel-ease),
+    opacity var(--motion-panel-ease),
+    margin-bottom var(--motion-panel-ease);
+  animation: arolia-diff-hunk-in var(--motion-panel);
+}
+
+.arolia-diff-hunk-wrap[data-closing="true"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-bottom: -12px;
+  pointer-events: none;
+}
+
+.arolia-diff-hunk-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.arolia-diff-hunk {
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-sm);
   overflow: hidden;
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.55;
+}
+
+@keyframes arolia-diff-hunk-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .arolia-diff-hunk-head {
@@ -1289,8 +1345,14 @@
   flex-shrink: 0;
 }
 
+.arolia-findbar-input-wrap {
+  position: relative;
+  width: 224px;
+  flex-shrink: 0;
+}
+
 .arolia-findbar-input {
-  width: 186px;
+  width: 224px;
   height: 26px;
   padding: 0 8px;
   border: 1px solid var(--border-subtle);
@@ -1299,9 +1361,15 @@
   color: var(--text-primary);
   font-size: 12.5px;
   outline: none;
+  flex-shrink: 0;
   transition:
     border-color var(--motion-micro),
     box-shadow var(--motion-micro);
+}
+
+.arolia-findbar-find-input {
+  width: 100%;
+  padding-right: 60px;
 }
 
 .arolia-findbar-input:focus {
@@ -1313,13 +1381,22 @@
 }
 
 .arolia-findbar-count {
-  min-width: 44px;
-  padding: 0 4px;
-  text-align: center;
-  font-size: 11.5px;
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  text-align: right;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   user-select: none;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--motion-micro);
+}
+
+.arolia-findbar-count[data-visible="true"] {
+  opacity: 1;
 }
 
 .arolia-findbar-count[data-empty="true"] {
@@ -1328,6 +1405,27 @@
 
 :root[data-theme="dark"] .arolia-findbar-count[data-empty="true"] {
   color: #f07b7b;
+}
+
+.arolia-findbar-replace-actions {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.arolia-findbar-replace-actions .arolia-tooltip-trigger {
+  flex: 1 0 auto;
+  display: flex;
+  min-width: 0;
+}
+
+.arolia-findbar-replace-actions .arolia-findbar-action-btn {
+  width: 100%;
+  min-width: 0;
+  padding: 0 7px;
+  white-space: nowrap;
 }
 
 .arolia-findbar-icon-btn,

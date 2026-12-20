@@ -15,6 +15,8 @@ export type MenuAction =
   | "close_tab"
   | "find"
   | "find_replace"
+  | "find_next"
+  | "find_prev"
   | "toggle_mode"
   | "toggle_outline"
   | "toggle_pathbar"

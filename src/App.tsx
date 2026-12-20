@@ -20,11 +20,7 @@ import {
   loadAppConfig,
   loadReadingState,
   saveAppConfig,
-  saveReadingState,
   type AppConfig,
-  type AutoSaveDelay,
-  type MotionPreset,
-  type ReadingState,
 } from "./bridge/settings";
 import {
   confirmAppExit,
@@ -35,55 +31,45 @@ import {
   listenWindowReopened,
   revealInFinder,
   showMainWindow,
-  syncAppMenu,
   takePendingOpenFiles,
   type MenuAction,
 } from "./bridge/platform";
 import { extractOutline, type OutlineItem } from "./editor/outline";
-import type { EditorSearchHandle, SearchMatchSummary } from "./editor/findReplace";
 import { TypesetEditor } from "./editor/TypesetEditor";
 import { SourceEditor } from "./editor/SourceEditor";
 import { analyzeWordCount } from "./editor/wordCount";
+import { formatErrorDetail, getMessages, resolveLocale } from "./localization/composer";
 import {
-  formatErrorDetail,
-  getMessages,
-  getWelcomeMarkdown,
-  resolveLocale,
-  type LanguagePreference,
-} from "./localization/locale";
+  AUTO_SAVE_DELAY_MS,
+  CONFIG_SAVE_DEBOUNCE_MS,
+  EMPTY_SEARCH_QUERY,
+  EXTERNAL_POLL_INTERVAL_MS,
+  NOOP_CALLBACK,
+  SHORTCUT_DEDUP_MS,
+  applyRootVisuals,
+  buildUntitledTab,
+  normalizeRecentList,
+  preferencesFromConfig,
+  resolveMotion,
+  resolveTheme,
+  signaturesEqual,
+  type TabDocument,
+} from "./hooks/configHelpers";
+import { useAppVisuals } from "./hooks/useAppVisuals";
+import { useFindReplace } from "./hooks/useFindReplace";
+import { useReadingPositions } from "./hooks/useReadingPositions";
 import { OutlinePopover } from "./shell/OutlinePopover";
 import { PathBar } from "./shell/PathBar";
 import {
   DEFAULT_PREFERENCES,
   SettingsDialog,
-  type FontFamilyPreference,
-  type LetterSpacingPreference,
-  type LineWidthOption,
-  type ThemePreference,
   type UserPreferences,
 } from "./shell/SettingsDialog";
 import { TabBar, type EditMode } from "./shell/TabBar";
 import { ConflictDiffDialog } from "./shell/ConflictDiffDialog";
 import { FindReplaceBar } from "./shell/FindReplaceBar";
 import { UnsavedDialog } from "./shell/UnsavedDialog";
-import { getMotionDurationMs, useAnimatedPresence, type ResolvedMotion } from "./visual/motion";
-
-interface TabDocument {
-  id: string;
-  path: string | null;
-  fileName: string;
-  pathSegments: string[];
-  content: string;
-  savedContent: string;
-  isWelcome?: boolean;
-  isWelcomeEdited?: boolean;
-  diskSignature?: FileSignature | null;
-  externalStatus?: "conflict" | "deleted" | null;
-  externalDiskContent?: string | null;
-  externalDiskSignature?: FileSignature | null;
-  externalDeletedDismissed?: boolean;
-  contentRevision?: number;
-}
+import { getMotionDurationMs, useAnimatedPresence } from "./visual/motion";
 
 interface ActiveUnsavedPrompt {
   fileName: string;
@@ -93,176 +79,16 @@ interface ActiveUnsavedPrompt {
   onCancel: () => void;
 }
 
-const MAX_RECENT_FILES = 10;
-const MAX_READING_POSITIONS = 50;
-const SHORTCUT_DEDUP_MS = 80;
-const CONFIG_SAVE_DEBOUNCE_MS = 220;
-const READING_STATE_SAVE_DEBOUNCE_MS = 600;
-const EXTERNAL_POLL_INTERVAL_MS = 2000;
-const EMPTY_SEARCH_QUERY = { query: "", caseSensitive: false } as const;
-const NOOP_CALLBACK = () => {};
-
-const AUTO_SAVE_DELAY_MS: Record<AutoSaveDelay, number | null> = {
-  off: null,
-  "1s": 1000,
-  "3s": 3000,
-  "5s": 5000,
-};
-
-function signaturesEqual(a: FileSignature | null | undefined, b: FileSignature): boolean {
-  if (!a) {
-    return false;
-  }
-  return a.exists === b.exists && a.modifiedMs === b.modifiedMs && a.len === b.len;
-}
-
-const FONT_FAMILY_VARS: Record<FontFamilyPreference, string> = {
-  sans: "var(--font-reading-sans)",
-  serif: "var(--font-reading-serif)",
-  mono: "var(--font-reading-mono)",
-};
-
-const LETTER_SPACING_VALUES: Record<LetterSpacingPreference, string> = {
-  normal: "0em",
-  relaxed: "0.025em",
-  wide: "0.055em",
-};
-
-function resolveTheme(pref: ThemePreference, systemDark: boolean): "light" | "dark" {
-  if (pref === "light" || pref === "dark") {
-    return pref;
-  }
-  return systemDark ? "dark" : "light";
-}
-
-function resolveMotion(
-  preset: MotionPreset,
-  systemReduced: boolean
-): ResolvedMotion {
-  if (preset === "follow_system") {
-    return systemReduced ? "reduced" : "standard";
-  }
-  return preset;
-}
-
-/// 把外观、动态效果与排版令牌一次性写入文档根节点，确保首帧显示前样式已落定。
-function applyRootVisuals(
-  resolvedTheme: "light" | "dark",
-  resolvedMotion: "reduced" | "standard" | "lively",
-  prefs: UserPreferences
-) {
-  const root = document.documentElement;
-  root.dataset.theme = resolvedTheme;
-  root.dataset.motion = resolvedMotion;
-  root.style.setProperty("--reading-font-family", FONT_FAMILY_VARS[prefs.fontFamily]);
-  root.style.setProperty("--reading-font-size", `${prefs.fontSize}px`);
-  root.style.setProperty("--reading-line-height", String(prefs.lineHeight));
-  root.style.setProperty(
-    "--reading-letter-spacing",
-    LETTER_SPACING_VALUES[prefs.letterSpacing]
-  );
-  root.style.setProperty("--reading-max-width", `${prefs.lineWidth}px`);
-}
-
-function buildUntitledTab(fileName: string, content = "", isWelcome = false): TabDocument {
-  return {
-    id: crypto.randomUUID(),
-    path: null,
-    fileName,
-    pathSegments: [],
-    content,
-    savedContent: content,
-    isWelcome,
-    isWelcomeEdited: false,
-  };
-}
-
-function normalizeRecentList(items: string[]): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const item of items) {
-    const trimmed = item.trim();
-    if (!trimmed || seen.has(trimmed)) {
-      continue;
-    }
-    seen.add(trimmed);
-    result.push(trimmed);
-    if (result.length >= MAX_RECENT_FILES) {
-      break;
-    }
-  }
-  return result;
-}
-
-function preferencesFromConfig(cfg: AppConfig): UserPreferences {
-  const { general, typography, bottomBar } = cfg;
-  const validLineWidth: LineWidthOption =
-    typography.lineWidth === 680 || typography.lineWidth === 760 || typography.lineWidth === 860
-      ? typography.lineWidth
-      : DEFAULT_PREFERENCES.lineWidth;
-
-  const validMotion: MotionPreset =
-    general.motionPreset === "reduced" ||
-    general.motionPreset === "standard" ||
-    general.motionPreset === "lively"
-      ? general.motionPreset
-      : DEFAULT_PREFERENCES.motionPreset;
-
-  const validAutoSaveDelay: AutoSaveDelay =
-    general.autoSaveDelay === "off" ||
-    general.autoSaveDelay === "1s" ||
-    general.autoSaveDelay === "3s" ||
-    general.autoSaveDelay === "5s"
-      ? general.autoSaveDelay
-      : DEFAULT_PREFERENCES.autoSaveDelay;
-
-  return {
-    theme: (general.theme as ThemePreference) ?? DEFAULT_PREFERENCES.theme,
-    language: (general.language as LanguagePreference) ?? DEFAULT_PREFERENCES.language,
-    linkOpenMode:
-      general.linkOpenMode === "click" ? "click" : DEFAULT_PREFERENCES.linkOpenMode,
-    motionPreset: validMotion,
-    quitWhenLastTabCloses:
-      general.quitWhenLastTabCloses ?? DEFAULT_PREFERENCES.quitWhenLastTabCloses,
-    restoreSession: general.restoreSession ?? DEFAULT_PREFERENCES.restoreSession,
-    rememberReadingPosition:
-      general.rememberReadingPosition ?? DEFAULT_PREFERENCES.rememberReadingPosition,
-    autoSave: general.autoSave ?? DEFAULT_PREFERENCES.autoSave,
-    autoSaveDelay: validAutoSaveDelay,
-    autoSaveOnBlur: general.autoSaveOnBlur ?? DEFAULT_PREFERENCES.autoSaveOnBlur,
-    showLineNumbers: general.showLineNumbers ?? DEFAULT_PREFERENCES.showLineNumbers,
-    fontFamily: (typography.fontFamily as FontFamilyPreference) ?? DEFAULT_PREFERENCES.fontFamily,
-    fontSize: Math.max(12, typography.fontSize || DEFAULT_PREFERENCES.fontSize),
-    lineHeight: typography.lineHeight || DEFAULT_PREFERENCES.lineHeight,
-    letterSpacing:
-      (typography.letterSpacing as LetterSpacingPreference) ?? DEFAULT_PREFERENCES.letterSpacing,
-    lineWidth: validLineWidth,
-    showPathBar: bottomBar.showPathBar ?? DEFAULT_PREFERENCES.showPathBar,
-    showCopyPath: bottomBar.showCopyPath ?? DEFAULT_PREFERENCES.showCopyPath,
-    showRevealInFinder: bottomBar.showRevealInFinder ?? DEFAULT_PREFERENCES.showRevealInFinder,
-    showWordCount: bottomBar.showWordCount ?? DEFAULT_PREFERENCES.showWordCount,
-  };
-}
-
 export function App() {
+  // ---------------------------------------------------------------------------------------------
+  // 全局偏好、外观语言与标签会话状态
+  // ---------------------------------------------------------------------------------------------
   const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [configReady, setConfigReady] = useState<boolean>(() => !isTauriRuntime());
-  const [systemDark, setSystemDark] = useState<boolean>(() =>
-    typeof window !== "undefined"
-      ? window.matchMedia("(prefers-color-scheme: dark)").matches
-      : false
+  const { locale, messages, welcomeMarkdown, resolvedMotion } = useAppVisuals(
+    preferences,
+    configReady
   );
-  const [systemReducedMotion, setSystemReducedMotion] = useState<boolean>(() =>
-    typeof window !== "undefined"
-      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      : false
-  );
-
-  const locale = useMemo(() => resolveLocale(preferences.language), [preferences.language]);
-  const messages = useMemo(() => getMessages(locale), [locale]);
-  const welcomeMarkdown = useMemo(() => getWelcomeMarkdown(locale), [locale]);
-  const resolvedTheme = resolveTheme(preferences.theme, systemDark);
-  const resolvedMotion = resolveMotion(preferences.motionPreset, systemReducedMotion);
 
   const [tabs, setTabs] = useState<TabDocument[]>(() => [
     buildUntitledTab(messages.welcomeTabTitle, "", true),
@@ -274,14 +100,6 @@ export function App() {
   const [activeHeadingIndex, setActiveHeadingIndex] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [conflictDiffTabId, setConflictDiffTabId] = useState<string | null>(null);
-  const [findOpen, setFindOpen] = useState(false);
-  const [replaceExpanded, setReplaceExpanded] = useState(false);
-  const [findQuery, setFindQuery] = useState("");
-  const [replaceText, setReplaceText] = useState("");
-  const [findCaseSensitive, setFindCaseSensitive] = useState(false);
-  const [findSummary, setFindSummary] = useState<SearchMatchSummary>({ total: 0, activeIndex: -1 });
-  const [findFocusSeq, setFindFocusSeq] = useState(0);
-  const [findFocusTarget, setFindFocusTarget] = useState<"find" | "replace">("find");
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
   const [pendingExitMode, setPendingExitMode] = useState<
     "quit" | "close_window" | "close_window_quit" | null
@@ -290,6 +108,8 @@ export function App() {
   const [closingTabIds, setClosingTabIds] = useState<string[]>([]);
   const [recentFiles, setRecentFiles] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const [bannerPulsing, setBannerPulsing] = useState(false);
+  const [externalBannerVisualOpen, setExternalBannerVisualOpen] = useState(false);
   const [scrollToHeading, setScrollToHeading] = useState<{
     headingIndex: number;
     seq: number;
@@ -298,16 +118,11 @@ export function App() {
 
   const toastTimerRef = useRef<number | null>(null);
   const configSaveTimerRef = useRef<number | null>(null);
-  const readingStateSaveTimerRef = useRef<number | null>(null);
-  const readingStateDirtyRef = useRef(false);
-  const sessionScrollRatiosRef = useRef<Map<string, number>>(new Map());
-  // 持久化阅读进度按 MRU 顺序存放：最旧在前、最新在后，序列化时反转写入 `state.json`
-  const persistedScrollRatiosRef = useRef<Map<string, number>>(new Map());
-  const themeSwitchTimerRef = useRef<number | null>(null);
-  const prevThemeStateRef = useRef<{
-    pref: ThemePreference;
-    resolved: "light" | "dark";
-  } | null>(null);
+  const bannerPulseTimerRef = useRef<number | null>(null);
+  const bannerPulseRafRef = useRef(0);
+  const bannerLastAlertKeyRef = useRef<string | null>(null);
+  const bannerUserInteractedRef = useRef(false);
+  const bannerPendingReAlertRef = useRef(false);
   const closingTabIdsRef = useRef<string[]>([]);
   closingTabIdsRef.current = closingTabIds;
   const closingTimersRef = useRef<Map<string, number>>(new Map());
@@ -322,11 +137,28 @@ export function App() {
   tabsRef.current = tabs;
   const activeTabIdRef = useRef<string>(activeTabId);
   activeTabIdRef.current = activeTabId;
-  const editorSearchHandleRef = useRef<EditorSearchHandle | null>(null);
   const lastExternalBannerRef = useRef<{
     tab: TabDocument;
     status: "conflict" | "deleted";
   } | null>(null);
+  const prevEditModeRef = useRef<EditMode>(editMode);
+
+  const readingPositions = useReadingPositions(
+    preferences.rememberReadingPosition,
+    configHydratedRef
+  );
+  const {
+    hydrateReadingState,
+    flushReadingStateSave,
+    setPersistedReadingRatio,
+    handleScrollRatioChange,
+    getInitialScrollRatio,
+    getSessionScrollRatio,
+    deleteSessionScrollRatio,
+    clearSessionScrollRatios,
+  } = readingPositions;
+
+  const findReplace = useFindReplace(activeTabId);
 
   const showToast = useCallback((text: string) => {
     setToast(text);
@@ -338,21 +170,7 @@ export function App() {
     }, 2200);
   }, []);
 
-  // 选择“跟随系统”时，系统切换深浅外观或减弱动态效果后同步更新页面
-  useEffect(() => {
-    const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
-    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const darkListener = (event: MediaQueryListEvent) => setSystemDark(event.matches);
-    const motionListener = (event: MediaQueryListEvent) => setSystemReducedMotion(event.matches);
-    darkQuery.addEventListener("change", darkListener);
-    motionQuery.addEventListener("change", motionListener);
-    return () => {
-      darkQuery.removeEventListener("change", darkListener);
-      motionQuery.removeEventListener("change", motionListener);
-    };
-  }, []);
-
-  // 卸载时清理尚未结束的提示、配置防抖、外观渐变与标签关闭计时器
+  // 卸载时清理尚未结束的提示、配置防抖与标签关闭计时器
   useEffect(() => {
     const timers = closingTimersRef.current;
     return () => {
@@ -362,8 +180,11 @@ export function App() {
       if (configSaveTimerRef.current !== null) {
         window.clearTimeout(configSaveTimerRef.current);
       }
-      if (themeSwitchTimerRef.current !== null) {
-        window.clearTimeout(themeSwitchTimerRef.current);
+      if (bannerPulseTimerRef.current !== null) {
+        window.clearTimeout(bannerPulseTimerRef.current);
+      }
+      if (bannerPulseRafRef.current !== 0) {
+        window.cancelAnimationFrame(bannerPulseRafRef.current);
       }
       for (const timer of timers.values()) {
         window.clearTimeout(timer);
@@ -371,77 +192,6 @@ export function App() {
       timers.clear();
     };
   }, []);
-
-  // 把外观、动态效果与排版令牌实时同步到页面根节点；手动切明暗外观时叠加受控颜色淡变
-  useEffect(() => {
-    const root = document.documentElement;
-    const prevTheme = prevThemeStateRef.current;
-    const shouldCrossFade =
-      configReady &&
-      prevTheme !== null &&
-      prevTheme.pref !== preferences.theme &&
-      prevTheme.resolved !== resolvedTheme &&
-      resolvedMotion !== "reduced";
-
-    if (shouldCrossFade) {
-      if (themeSwitchTimerRef.current !== null) {
-        window.clearTimeout(themeSwitchTimerRef.current);
-      }
-      root.dataset.themeSwitching = "true";
-      // 先提交过渡属性再翻写主题变量，确保 WebKit 在单帧内触发颜色交叉淡变
-      void root.offsetHeight;
-      applyRootVisuals(resolvedTheme, resolvedMotion, preferences);
-      themeSwitchTimerRef.current = window.setTimeout(() => {
-        delete document.documentElement.dataset.themeSwitching;
-        themeSwitchTimerRef.current = null;
-      }, getMotionDurationMs(resolvedMotion, "panel") + 40);
-    } else {
-      applyRootVisuals(resolvedTheme, resolvedMotion, preferences);
-    }
-
-    if (configReady) {
-      prevThemeStateRef.current = {
-        pref: preferences.theme,
-        resolved: resolvedTheme,
-      };
-    }
-  }, [
-    configReady,
-    resolvedTheme,
-    resolvedMotion,
-    preferences,
-  ]);
-
-  // 首帧配置应用并完成首次布局绘制后，再安全显示主窗口，消除启动字号闪跳
-  useEffect(() => {
-    if (!configReady || !isTauriRuntime()) {
-      return;
-    }
-    let cancelled = false;
-    let rafInner = 0;
-    const rafOuter = window.requestAnimationFrame(() => {
-      rafInner = window.requestAnimationFrame(() => {
-        if (!cancelled) {
-          void showMainWindow().catch(() => {});
-        }
-      });
-    });
-    return () => {
-      cancelled = true;
-      window.cancelAnimationFrame(rafOuter);
-      if (rafInner !== 0) {
-        window.cancelAnimationFrame(rafInner);
-      }
-    };
-  }, [configReady]);
-
-  // 界面语言变化时实时同步 macOS / 系统原生菜单栏
-  useEffect(() => {
-    if (!configReady) {
-      return;
-    }
-    void syncAppMenu(locale).catch(() => {});
-  }, [configReady, locale]);
 
   // 启动时注册外部打开监听并读取 `config.json`，按方案 A 合并恢复标签与冷启动访达传入的文档
   useEffect(() => {
@@ -486,17 +236,7 @@ export function App() {
         if (!active) {
           return;
         }
-        if (readingState) {
-          const restoredMap = new Map<string, number>();
-          for (let i = readingState.readingPositions.length - 1; i >= 0; i -= 1) {
-            const entry = readingState.readingPositions[i];
-            if (entry.path && Number.isFinite(entry.ratio)) {
-              restoredMap.delete(entry.path);
-              restoredMap.set(entry.path, Math.max(0, Math.min(1, entry.ratio)));
-            }
-          }
-          persistedScrollRatiosRef.current = restoredMap;
-        }
+        hydrateReadingState(readingState);
 
         const loadedPrefs = cfg ? preferencesFromConfig(cfg) : DEFAULT_PREFERENCES;
         const startupMessages = getMessages(resolveLocale(loadedPrefs.language));
@@ -624,7 +364,7 @@ export function App() {
       active = false;
       unlistenOpenFiles?.();
     };
-  }, [showToast]);
+  }, [hydrateReadingState, showToast]);
 
   const activeTab = useMemo(
     () =>
@@ -687,84 +427,6 @@ export function App() {
     }
   }, []);
 
-  const clearPendingReadingStateSave = useCallback(() => {
-    if (readingStateSaveTimerRef.current !== null) {
-      window.clearTimeout(readingStateSaveTimerRef.current);
-      readingStateSaveTimerRef.current = null;
-    }
-  }, []);
-
-  const buildReadingStateSnapshot = useCallback((): ReadingState => {
-    const entries = Array.from(persistedScrollRatiosRef.current.entries())
-      .reverse()
-      .slice(0, MAX_READING_POSITIONS)
-      .map(([path, ratio]) => ({ path, ratio }));
-    return { readingPositions: entries };
-  }, []);
-
-  const flushReadingStateSave = useCallback(async () => {
-    clearPendingReadingStateSave();
-    if (!isTauriRuntime() || !configHydratedRef.current || !readingStateDirtyRef.current) {
-      return;
-    }
-    readingStateDirtyRef.current = false;
-    await saveReadingState(buildReadingStateSnapshot()).catch(() => {});
-  }, [buildReadingStateSnapshot, clearPendingReadingStateSave]);
-
-  const setPersistedReadingRatio = useCallback(
-    (filePath: string, ratio: number) => {
-      const normalized = Math.round(Math.max(0, Math.min(1, ratio)) * 10_000) / 10_000;
-      const map = persistedScrollRatiosRef.current;
-      map.delete(filePath);
-      map.set(filePath, normalized);
-      while (map.size > MAX_READING_POSITIONS) {
-        const oldestKey = map.keys().next().value;
-        if (oldestKey === undefined) {
-          break;
-        }
-        map.delete(oldestKey);
-      }
-      if (!isTauriRuntime() || !configHydratedRef.current) {
-        return;
-      }
-      readingStateDirtyRef.current = true;
-      clearPendingReadingStateSave();
-      readingStateSaveTimerRef.current = window.setTimeout(() => {
-        readingStateSaveTimerRef.current = null;
-        if (!readingStateDirtyRef.current) {
-          return;
-        }
-        readingStateDirtyRef.current = false;
-        void saveReadingState(buildReadingStateSnapshot()).catch(() => {});
-      }, READING_STATE_SAVE_DEBOUNCE_MS);
-    },
-    [buildReadingStateSnapshot, clearPendingReadingStateSave]
-  );
-
-  const handleScrollRatioChange = useCallback(
-    (tabId: string, filePath: string | null, ratio: number) => {
-      sessionScrollRatiosRef.current.set(tabId, ratio);
-      if (filePath && preferences.rememberReadingPosition) {
-        setPersistedReadingRatio(filePath, ratio);
-      }
-    },
-    [preferences.rememberReadingPosition, setPersistedReadingRatio]
-  );
-
-  const getInitialScrollRatio = useCallback(
-    (tab: TabDocument): number => {
-      const sessionRatio = sessionScrollRatiosRef.current.get(tab.id);
-      if (sessionRatio !== undefined) {
-        return sessionRatio;
-      }
-      if (tab.path && preferences.rememberReadingPosition) {
-        return persistedScrollRatiosRef.current.get(tab.path) ?? 0;
-      }
-      return 0;
-    },
-    [preferences.rememberReadingPosition]
-  );
-
   const handleReorderTabs = useCallback((fromIndex: number, toIndex: number) => {
     if (fromIndex === toIndex) {
       return;
@@ -798,19 +460,49 @@ export function App() {
     return clearPendingConfigSave;
   }, [buildConfigSnapshot, clearPendingConfigSave]);
 
-  // 切换编辑模式时重置滚动状态与大纲高亮；切换标签由保活编辑器主动同步状态
+  // 当前标签切换到某种模式时记入按需保活集合，切去另一模式仅查看未改动时可无损保留原撤销栈
   useEffect(() => {
-    setIsScrolled(false);
-    setActiveHeadingIndex(null);
-  }, [editMode]);
-
-  useEffect(() => {
-    if (!findOpen || !findQuery) {
-      setFindSummary((prev) =>
-        prev.total === 0 && prev.activeIndex === -1 ? prev : { total: 0, activeIndex: -1 }
+    setTabs((prev) => {
+      const target = prev.find((tab) => tab.id === activeTab.id);
+      if (!target || target.keptModes?.[editMode]) {
+        return prev;
+      }
+      return prev.map((tab) =>
+        tab.id === activeTab.id
+          ? { ...tab, keptModes: { ...tab.keptModes, [editMode]: true } }
+          : tab
       );
+    });
+  }, [activeTab.id, editMode]);
+
+  // 切换排版/源码模式时，将焦点平滑移至新可见的编辑器，避免隐藏模式继续拦截 ⌘Z 等键盘操作
+  useEffect(() => {
+    if (prevEditModeRef.current === editMode) {
+      return;
     }
-  }, [activeTab.id, findOpen, findQuery]);
+    prevEditModeRef.current = editMode;
+    if (
+      findReplace.findOpen ||
+      settingsOpen ||
+      conflictDiffTabId ||
+      pendingCloseTabId ||
+      pendingExitMode
+    ) {
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      findReplace.editorSearchHandleRef.current?.focusEditor();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [
+    conflictDiffTabId,
+    editMode,
+    findReplace.editorSearchHandleRef,
+    findReplace.findOpen,
+    pendingCloseTabId,
+    pendingExitMode,
+    settingsOpen,
+  ]);
 
   const outlineItems = useMemo(() => extractOutline(activeContent), [activeContent]);
 
@@ -820,19 +512,24 @@ export function App() {
     setPreferences((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  const updateTabContent = useCallback((tabId: string, nextContent: string) => {
-    setTabs((prev) =>
-      prev.map((tab) =>
-        tab.id === tabId
-          ? {
-              ...tab,
-              content: nextContent,
-              isWelcomeEdited: tab.isWelcome ? true : tab.isWelcomeEdited,
-            }
-          : tab
-      )
-    );
-  }, []);
+  const updateTabContent = useCallback(
+    (tabId: string, nextContent: string, editedMode: EditMode) => {
+      setTabs((prev) =>
+        prev.map((tab) =>
+          tab.id === tabId
+            ? {
+                ...tab,
+                content: nextContent,
+                isWelcomeEdited: tab.isWelcome ? true : tab.isWelcomeEdited,
+                // 在当前模式实际编辑后，立刻释放另一模式的保活实例，避免持有过期内容
+                keptModes: { [editedMode]: true },
+              }
+            : tab
+        )
+      );
+    },
+    []
+  );
 
   const recordRecentFile = useCallback((filePath: string) => {
     setRecentFiles((prev) => normalizeRecentList([filePath, ...prev]));
@@ -1006,7 +703,7 @@ export function App() {
           setConflictDiffTabId(null);
         }
         recordRecentFile(resolvedPath);
-        const sessionRatio = sessionScrollRatiosRef.current.get(tab.id);
+        const sessionRatio = getSessionScrollRatio(tab.id);
         if (sessionRatio !== undefined && preferences.rememberReadingPosition) {
           setPersistedReadingRatio(resolvedPath, sessionRatio);
         }
@@ -1023,6 +720,7 @@ export function App() {
     },
     [
       conflictDiffTabId,
+      getSessionScrollRatio,
       messages,
       preferences.rememberReadingPosition,
       recordRecentFile,
@@ -1035,6 +733,9 @@ export function App() {
   const saveTabRef = useRef(saveTab);
   saveTabRef.current = saveTab;
 
+  // ---------------------------------------------------------------------------------------------
+  // 外部文件变动监听、冲突决策与自动保存
+  // ---------------------------------------------------------------------------------------------
   /// 对满足条件的已落盘脏标签执行静默自动保存（存在外部冲突或删除状态时绝不自动覆写）。
   const triggerAutoSaveForTab = useCallback((tab: TabDocument | undefined) => {
     if (
@@ -1211,6 +912,7 @@ export function App() {
                   externalDiskSignature: null,
                   externalDeletedDismissed: false,
                   contentRevision: (item.contentRevision ?? 0) + 1,
+                  keptModes: undefined,
                 }
               : item
           )
@@ -1288,6 +990,7 @@ export function App() {
                   externalDiskSignature: null,
                   externalDeletedDismissed: false,
                   contentRevision: (item.contentRevision ?? 0) + 1,
+                  keptModes: undefined,
                 }
               : item
           )
@@ -1333,6 +1036,9 @@ export function App() {
     );
   }, []);
 
+  // ---------------------------------------------------------------------------------------------
+  // 窗口隐藏、关闭标签与退出确认保护
+  // ---------------------------------------------------------------------------------------------
   const finishAppExit = useCallback(
     (clearSession = false) => {
       clearPendingConfigSave();
@@ -1369,9 +1075,9 @@ export function App() {
     setPendingExitMode(null);
     setSettingsOpen(false);
     setOutlineOpen(false);
-    setFindOpen(false);
+    findReplace.closeFind();
     const blank = buildUntitledTab(messages.untitledTab, "", false);
-    sessionScrollRatiosRef.current.clear();
+    clearSessionScrollRatios();
     setTabs([blank]);
     setActiveTabId(blank.id);
     windowHiddenRef.current = true;
@@ -1394,6 +1100,8 @@ export function App() {
     buildConfigSnapshot,
     clearAllClosingTabs,
     clearPendingConfigSave,
+    clearSessionScrollRatios,
+    findReplace,
     flushReadingStateSave,
     messages.untitledTab,
   ]);
@@ -1456,7 +1164,7 @@ export function App() {
       }
       const microMs = getMotionDurationMs(resolvedMotion, "micro");
       if (microMs <= 0) {
-        sessionScrollRatiosRef.current.delete(tabId);
+        deleteSessionScrollRatio(tabId);
         setTabs((prev) => prev.filter((tab) => tab.id !== tabId));
         return;
       }
@@ -1465,7 +1173,7 @@ export function App() {
       const timer = window.setTimeout(() => {
         closingTimersRef.current.delete(tabId);
         closingTabIdsRef.current = closingTabIdsRef.current.filter((id) => id !== tabId);
-        sessionScrollRatiosRef.current.delete(tabId);
+        deleteSessionScrollRatio(tabId);
         setClosingTabIds((prev) => prev.filter((id) => id !== tabId));
         setTabs((prev) => prev.filter((tab) => tab.id !== tabId));
       }, microMs);
@@ -1474,6 +1182,7 @@ export function App() {
     [
       activeTabId,
       clearAllClosingTabs,
+      deleteSessionScrollRatio,
       finishAppExit,
       hideWindowToDock,
       preferences.quitWhenLastTabCloses,
@@ -1528,6 +1237,9 @@ export function App() {
     [messages, showToast]
   );
 
+  // ---------------------------------------------------------------------------------------------
+  // 系统菜单分派、窗口事件与键盘快捷键兜底
+  // ---------------------------------------------------------------------------------------------
   // 菜单命令与快捷键分派（带短时间防重，避免系统菜单与网页兜底重复触发）
   const dispatchAction = useCallback((action: MenuAction, source: "menu" | "keydown") => {
     const now = performance.now();
@@ -1574,15 +1286,16 @@ export function App() {
         requestCloseTab(activeTab.id);
         break;
       case "find":
-        setFindOpen(true);
-        setFindFocusTarget("find");
-        setFindFocusSeq((seq) => seq + 1);
+        findReplace.openFind();
         break;
       case "find_replace":
-        setFindOpen(true);
-        setReplaceExpanded(true);
-        setFindFocusTarget(findQuery ? "replace" : "find");
-        setFindFocusSeq((seq) => seq + 1);
+        findReplace.openFindReplace();
+        break;
+      case "find_next":
+        findReplace.findNext();
+        break;
+      case "find_prev":
+        findReplace.findPrev();
         break;
       case "toggle_mode":
         setEditMode((prev) => (prev === "typeset" ? "source" : "typeset"));
@@ -1682,7 +1395,7 @@ export function App() {
       unlistenClose?.();
       unlistenDrop?.();
     };
-  }, [showToast]);
+  }, [hydrateReadingState, showToast]);
 
   // 键盘快捷键兜底：Tauri 下对 `⌘\` 同时留网页兜底（80ms 防重），其余快捷键在浏览器预览时生效
   useEffect(() => {
@@ -1690,7 +1403,7 @@ export function App() {
       if (event.key === "Escape") {
         setOutlineOpen(false);
         setSettingsOpen(false);
-        setFindOpen(false);
+        findReplace.closeFind();
         setConflictDiffTabId(null);
         setPendingCloseTabId(null);
         setPendingExitMode(null);
@@ -1712,6 +1425,15 @@ export function App() {
       if ((event.code === "KeyF" || event.key.toLowerCase() === "f") && !event.shiftKey) {
         event.preventDefault();
         dispatchAction(event.altKey ? "find_replace" : "find", "keydown");
+        return;
+      }
+
+      if (
+        (event.code === "KeyG" || event.key.toLowerCase() === "g") &&
+        !event.altKey
+      ) {
+        event.preventDefault();
+        dispatchAction(event.shiftKey ? "find_prev" : "find_next", "keydown");
         return;
       }
 
@@ -1746,7 +1468,11 @@ export function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [dispatchAction]);
+  }, [dispatchAction, findReplace]);
+
+  // ---------------------------------------------------------------------------------------------
+  // 根布局派生数据与界面装配
+  // ---------------------------------------------------------------------------------------------
 
   const tabSummaries = useMemo(
     () =>
@@ -1758,14 +1484,6 @@ export function App() {
         isClosing: closingTabIds.includes(tab.id),
       })),
     [closingTabIds, messages.welcomeTabTitle, tabs]
-  );
-
-  const activeSearchQuery = useMemo(
-    () => ({
-      query: findOpen ? findQuery : "",
-      caseSensitive: findCaseSensitive,
-    }),
-    [findCaseSensitive, findOpen, findQuery]
   );
 
   const openEditorTabs = useMemo(
@@ -1787,6 +1505,99 @@ export function App() {
         status: activeTab.externalStatus as "conflict" | "deleted",
       }
     : lastExternalBannerRef.current;
+
+  // 首帧保持 `data-open="false"` 再切为 `true`，确保启动后首次弹出横幅也能触发平滑展开动效
+  useEffect(() => {
+    if (!externalBannerOpen) {
+      setExternalBannerVisualOpen(false);
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      setExternalBannerVisualOpen(true);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [externalBannerOpen]);
+
+  // 提醒横幅出现时播 3 次琥珀微光呼吸；若播完时用户还没做过任何操作，则在下次回到窗口或点击/按键时补播 3 次
+  useEffect(() => {
+    const clearPulse = () => {
+      if (bannerPulseTimerRef.current !== null) {
+        window.clearTimeout(bannerPulseTimerRef.current);
+        bannerPulseTimerRef.current = null;
+      }
+      if (bannerPulseRafRef.current !== 0) {
+        window.cancelAnimationFrame(bannerPulseRafRef.current);
+        bannerPulseRafRef.current = 0;
+      }
+    };
+
+    const startPulse = () => {
+      clearPulse();
+      setBannerPulsing(false);
+      bannerPulseRafRef.current = window.requestAnimationFrame(() => {
+        bannerPulseRafRef.current = 0;
+        setBannerPulsing(true);
+        // 与 CSS `arolia-banner-pulse 1350ms ease-in-out 3` 对齐（4050ms + 50ms 缓冲）
+        bannerPulseTimerRef.current = window.setTimeout(() => {
+          bannerPulseTimerRef.current = null;
+          setBannerPulsing(false);
+          if (!bannerUserInteractedRef.current) {
+            bannerPendingReAlertRef.current = true;
+          }
+        }, 4100);
+      });
+    };
+
+    if (!externalBannerOpen || !activeTab.externalStatus) {
+      bannerLastAlertKeyRef.current = null;
+      bannerPendingReAlertRef.current = false;
+      bannerUserInteractedRef.current = false;
+      clearPulse();
+      setBannerPulsing(false);
+      return;
+    }
+
+    const alertKey = `${activeTab.id}:${activeTab.externalStatus}`;
+    if (bannerLastAlertKeyRef.current !== alertKey) {
+      bannerLastAlertKeyRef.current = alertKey;
+      bannerUserInteractedRef.current = false;
+      bannerPendingReAlertRef.current = false;
+      startPulse();
+    }
+
+    const handleUserInteract = (event: Event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest(".arolia-external-banner")) {
+        bannerUserInteractedRef.current = true;
+        bannerPendingReAlertRef.current = false;
+        return;
+      }
+      if (bannerPendingReAlertRef.current) {
+        bannerPendingReAlertRef.current = false;
+        bannerUserInteractedRef.current = true;
+        startPulse();
+      } else {
+        bannerUserInteractedRef.current = true;
+      }
+    };
+
+    const handleWindowFocus = () => {
+      if (bannerPendingReAlertRef.current) {
+        bannerPendingReAlertRef.current = false;
+        bannerUserInteractedRef.current = true;
+        startPulse();
+      }
+    };
+
+    window.addEventListener("pointerdown", handleUserInteract, true);
+    window.addEventListener("keydown", handleUserInteract, true);
+    window.addEventListener("focus", handleWindowFocus);
+    return () => {
+      window.removeEventListener("pointerdown", handleUserInteract, true);
+      window.removeEventListener("keydown", handleUserInteract, true);
+      window.removeEventListener("focus", handleWindowFocus);
+    };
+  }, [activeTab.externalStatus, activeTab.id, externalBannerOpen]);
 
   const pendingCloseTab = useMemo(
     () => tabs.find((tab) => tab.id === pendingCloseTabId) ?? null,
@@ -1873,134 +1684,176 @@ export function App() {
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      <main className="arolia-workspace" data-outline-open={outlineOpen}>
-        {externalBannerState && (
-          <div
-            className="arolia-external-banner-wrap"
-            data-open={externalBannerOpen}
-            aria-hidden={!externalBannerOpen}
-          >
-            <div className="arolia-external-banner-inner">
-              {externalBannerState.status === "conflict" ? (
-                <div className="arolia-external-banner" role="status">
-                  <span className="arolia-external-banner-text">
-                    {messages.externalModifiedNotice}
-                  </span>
-                  <div className="arolia-external-banner-actions">
-                    <button
-                      type="button"
-                      className="arolia-external-banner-btn arolia-external-banner-btn-primary"
-                      tabIndex={externalBannerOpen ? undefined : -1}
-                      onClick={() => setConflictDiffTabId(externalBannerState.tab.id)}
-                    >
-                      {messages.externalViewDiffBtn}
-                    </button>
-                    <button
-                      type="button"
-                      className="arolia-external-banner-btn"
-                      tabIndex={externalBannerOpen ? undefined : -1}
-                      onClick={() => void handleReloadFromDisk(externalBannerState.tab)}
-                    >
-                      {messages.externalReloadBtn}
-                    </button>
-                    <button
-                      type="button"
-                      className="arolia-external-banner-btn"
-                      tabIndex={externalBannerOpen ? undefined : -1}
-                      onClick={() => handleKeepCurrentVersion(externalBannerState.tab.id)}
-                    >
-                      {messages.externalKeepCurrentBtn}
-                    </button>
-                  </div>
+      <div
+        className="arolia-external-banner-wrap"
+        data-open={externalBannerVisualOpen}
+        aria-hidden={!externalBannerVisualOpen}
+      >
+        <div className="arolia-external-banner-inner">
+          {externalBannerState &&
+            (externalBannerState.status === "conflict" ? (
+              <div
+                className="arolia-external-banner"
+                role="status"
+                data-pulsing={bannerPulsing || undefined}
+              >
+                <span className="arolia-external-banner-text">
+                  {messages.externalModifiedNotice}
+                </span>
+                <div className="arolia-external-banner-actions">
+                  <button
+                    type="button"
+                    className="arolia-external-banner-btn arolia-external-banner-btn-primary"
+                    tabIndex={externalBannerVisualOpen ? undefined : -1}
+                    onClick={() => setConflictDiffTabId(externalBannerState.tab.id)}
+                  >
+                    {messages.externalViewDiffBtn}
+                  </button>
+                  <button
+                    type="button"
+                    className="arolia-external-banner-btn"
+                    tabIndex={externalBannerVisualOpen ? undefined : -1}
+                    onClick={() => void handleReloadFromDisk(externalBannerState.tab)}
+                  >
+                    {messages.externalReloadBtn}
+                  </button>
+                  <button
+                    type="button"
+                    className="arolia-external-banner-btn"
+                    tabIndex={externalBannerVisualOpen ? undefined : -1}
+                    onClick={() => handleKeepCurrentVersion(externalBannerState.tab.id)}
+                  >
+                    {messages.externalKeepCurrentBtn}
+                  </button>
                 </div>
-              ) : (
-                <div className="arolia-external-banner" role="status">
-                  <span className="arolia-external-banner-text">
-                    {messages.externalDeletedNotice}
-                  </span>
-                  <div className="arolia-external-banner-actions">
-                    <button
-                      type="button"
-                      className="arolia-external-banner-btn arolia-external-banner-btn-primary"
-                      tabIndex={externalBannerOpen ? undefined : -1}
-                      onClick={() => void saveTab(externalBannerState.tab)}
-                    >
-                      {messages.externalSaveRestoreBtn}
-                    </button>
-                    <button
-                      type="button"
-                      className="arolia-external-banner-btn"
-                      tabIndex={externalBannerOpen ? undefined : -1}
-                      onClick={() => handleDismissExternalDeleted(externalBannerState.tab.id)}
-                    >
-                      {messages.externalDismissBtn}
-                    </button>
-                  </div>
+              </div>
+            ) : (
+              <div
+                className="arolia-external-banner"
+                role="status"
+                data-pulsing={bannerPulsing || undefined}
+              >
+                <span className="arolia-external-banner-text">
+                  {messages.externalDeletedNotice}
+                </span>
+                <div className="arolia-external-banner-actions">
+                  <button
+                    type="button"
+                    className="arolia-external-banner-btn arolia-external-banner-btn-primary"
+                    tabIndex={externalBannerVisualOpen ? undefined : -1}
+                    onClick={() => void saveTab(externalBannerState.tab)}
+                  >
+                    {messages.externalSaveRestoreBtn}
+                  </button>
+                  <button
+                    type="button"
+                    className="arolia-external-banner-btn"
+                    tabIndex={externalBannerVisualOpen ? undefined : -1}
+                    onClick={() => handleDismissExternalDeleted(externalBannerState.tab.id)}
+                  >
+                    {messages.externalDismissBtn}
+                  </button>
                 </div>
-              )}
-            </div>
-          </div>
-        )}
+              </div>
+            ))}
+        </div>
+      </div>
 
-        <div key={editMode} className="arolia-editor-stage">
+      <main className="arolia-workspace" data-outline-open={outlineOpen}>
+
+        <div className="arolia-editor-stage">
           {openEditorTabs.map((tab) => {
             const isTabActive = tab.id === activeTab.id;
             const tabContent =
               tab.isWelcome && !tab.isWelcomeEdited ? welcomeMarkdown : tab.content;
             const tabOutlineItems = isTabActive ? outlineItems : [];
+            const isTypesetActive = isTabActive && editMode === "typeset";
+            const isSourceActive = isTabActive && editMode === "source";
+            const mountTypeset = isTypesetActive || Boolean(tab.keptModes?.typeset);
+            const mountSource = isSourceActive || Boolean(tab.keptModes?.source);
             return (
-              <div key={tab.id} className="arolia-tab-pane" data-active={isTabActive}>
-                {editMode === "typeset" ? (
-                  <TypesetEditor
-                    key={
-                      tab.isWelcome && !tab.isWelcomeEdited
-                        ? `${tab.id}-rich-${locale}`
-                        : `${tab.id}-rich-${tab.contentRevision ?? 0}`
-                    }
-                    initialContent={tabContent}
-                    initialScrollRatio={getInitialScrollRatio(tab)}
-                    isActive={isTabActive}
-                    scrollToHeading={isTabActive ? scrollToHeading : null}
-                    autoFocus={!tab.isWelcome && tab.path === null && tab.content === ""}
-                    isWelcomeLayout={Boolean(tab.isWelcome)}
-                    linkOpenMode={preferences.linkOpenMode}
-                    documentPath={tab.path}
-                    messages={messages}
-                    searchQuery={isTabActive ? activeSearchQuery : EMPTY_SEARCH_QUERY}
-                    searchHandleRef={isTabActive ? editorSearchHandleRef : undefined}
-                    onSearchSummaryChange={isTabActive ? setFindSummary : NOOP_CALLBACK}
-                    onActiveHeadingChange={isTabActive ? setActiveHeadingIndex : NOOP_CALLBACK}
-                    onOpenLocalPath={(absolutePath) => void openDocumentByPath(absolutePath)}
-                    onScrollChange={isTabActive ? setIsScrolled : NOOP_CALLBACK}
-                    onScrollRatioChange={(ratio) =>
-                      handleScrollRatioChange(tab.id, tab.path, ratio)
-                    }
-                    onChange={(next) => updateTabContent(tab.id, next)}
-                  />
-                ) : (
-                  <SourceEditor
-                    key={
-                      tab.isWelcome && !tab.isWelcomeEdited
-                        ? `${tab.id}-source-${locale}`
-                        : `${tab.id}-source-${tab.contentRevision ?? 0}`
-                    }
-                    initialContent={tabContent}
-                    initialScrollRatio={getInitialScrollRatio(tab)}
-                    isActive={isTabActive}
-                    showLineNumbers={preferences.showLineNumbers}
-                    scrollToLine={isTabActive ? scrollToLine : null}
-                    outlineItems={tabOutlineItems}
-                    autoFocus={!tab.isWelcome && tab.path === null && tab.content === ""}
-                    searchQuery={isTabActive ? activeSearchQuery : EMPTY_SEARCH_QUERY}
-                    searchHandleRef={isTabActive ? editorSearchHandleRef : undefined}
-                    onSearchSummaryChange={isTabActive ? setFindSummary : NOOP_CALLBACK}
-                    onActiveHeadingChange={isTabActive ? setActiveHeadingIndex : NOOP_CALLBACK}
-                    onScrollChange={isTabActive ? setIsScrolled : NOOP_CALLBACK}
-                    onScrollRatioChange={(ratio) =>
-                      handleScrollRatioChange(tab.id, tab.path, ratio)
-                    }
-                    onChange={(next) => updateTabContent(tab.id, next)}
-                  />
+              <div
+                key={tab.id}
+                className="arolia-tab-pane"
+                data-active={isTabActive}
+                inert={!isTabActive || undefined}
+              >
+                {mountTypeset && (
+                  <div
+                    className="arolia-mode-pane"
+                    data-active={isTypesetActive}
+                    inert={!isTypesetActive || undefined}
+                  >
+                    <TypesetEditor
+                      key={
+                        tab.isWelcome && !tab.isWelcomeEdited
+                          ? `${tab.id}-typeset-${locale}`
+                          : `${tab.id}-typeset-${tab.contentRevision ?? 0}`
+                      }
+                      initialContent={tabContent}
+                      initialScrollRatio={getInitialScrollRatio(tab)}
+                      isActive={isTypesetActive}
+                      scrollToHeading={isTypesetActive ? scrollToHeading : null}
+                      autoFocus={!tab.isWelcome && tab.path === null && tab.content === ""}
+                      isWelcomeLayout={Boolean(tab.isWelcome)}
+                      linkOpenMode={preferences.linkOpenMode}
+                      documentPath={tab.path}
+                      messages={messages}
+                      searchQuery={
+                        isTypesetActive ? findReplace.activeSearchQuery : EMPTY_SEARCH_QUERY
+                      }
+                      searchHandleRef={
+                        isTypesetActive ? findReplace.editorSearchHandleRef : undefined
+                      }
+                      onSearchSummaryChange={
+                        isTypesetActive ? findReplace.setFindSummary : NOOP_CALLBACK
+                      }
+                      onActiveHeadingChange={isTypesetActive ? setActiveHeadingIndex : NOOP_CALLBACK}
+                      onOpenLocalPath={(absolutePath) => void openDocumentByPath(absolutePath)}
+                      onScrollChange={isTypesetActive ? setIsScrolled : NOOP_CALLBACK}
+                      onScrollRatioChange={(ratio) =>
+                        handleScrollRatioChange(tab.id, tab.path, ratio)
+                      }
+                      onChange={(next) => updateTabContent(tab.id, next, "typeset")}
+                    />
+                  </div>
+                )}
+                {mountSource && (
+                  <div
+                    className="arolia-mode-pane"
+                    data-active={isSourceActive}
+                    inert={!isSourceActive || undefined}
+                  >
+                    <SourceEditor
+                      key={
+                        tab.isWelcome && !tab.isWelcomeEdited
+                          ? `${tab.id}-source-${locale}`
+                          : `${tab.id}-source-${tab.contentRevision ?? 0}`
+                      }
+                      initialContent={tabContent}
+                      initialScrollRatio={getInitialScrollRatio(tab)}
+                      isActive={isSourceActive}
+                      showLineNumbers={preferences.showLineNumbers}
+                      scrollToLine={isSourceActive ? scrollToLine : null}
+                      outlineItems={tabOutlineItems}
+                      autoFocus={!tab.isWelcome && tab.path === null && tab.content === ""}
+                      searchQuery={
+                        isSourceActive ? findReplace.activeSearchQuery : EMPTY_SEARCH_QUERY
+                      }
+                      searchHandleRef={
+                        isSourceActive ? findReplace.editorSearchHandleRef : undefined
+                      }
+                      onSearchSummaryChange={
+                        isSourceActive ? findReplace.setFindSummary : NOOP_CALLBACK
+                      }
+                      onActiveHeadingChange={isSourceActive ? setActiveHeadingIndex : NOOP_CALLBACK}
+                      onScrollChange={isSourceActive ? setIsScrolled : NOOP_CALLBACK}
+                      onScrollRatioChange={(ratio) =>
+                        handleScrollRatioChange(tab.id, tab.path, ratio)
+                      }
+                      onChange={(next) => updateTabContent(tab.id, next, "source")}
+                    />
+                  </div>
                 )}
               </div>
             );
@@ -2008,25 +1861,25 @@ export function App() {
         </div>
 
         <FindReplaceBar
-          open={findOpen}
-          showReplace={replaceExpanded}
-          query={findQuery}
-          replaceText={replaceText}
-          caseSensitive={findCaseSensitive}
-          summary={findSummary}
-          focusRequestSeq={findFocusSeq}
-          focusTarget={findFocusTarget}
+          open={findReplace.findOpen}
+          showReplace={findReplace.replaceExpanded}
+          query={findReplace.findQuery}
+          replaceText={findReplace.replaceText}
+          caseSensitive={findReplace.findCaseSensitive}
+          summary={findReplace.findSummary}
+          focusRequestSeq={findReplace.findFocusSeq}
+          focusTarget={findReplace.findFocusTarget}
           resolvedMotion={resolvedMotion}
           messages={messages}
-          onQueryChange={setFindQuery}
-          onReplaceTextChange={setReplaceText}
-          onToggleCaseSensitive={() => setFindCaseSensitive((prev) => !prev)}
-          onToggleReplace={() => setReplaceExpanded((prev) => !prev)}
-          onFindPrev={() => editorSearchHandleRef.current?.findPrev()}
-          onFindNext={() => editorSearchHandleRef.current?.findNext()}
-          onReplaceCurrent={() => editorSearchHandleRef.current?.replaceCurrent(replaceText)}
-          onReplaceAll={() => editorSearchHandleRef.current?.replaceAll(replaceText)}
-          onClose={() => setFindOpen(false)}
+          onQueryChange={findReplace.setFindQuery}
+          onReplaceTextChange={findReplace.setReplaceText}
+          onToggleCaseSensitive={findReplace.toggleCaseSensitive}
+          onToggleReplace={findReplace.toggleReplace}
+          onFindPrev={findReplace.findPrev}
+          onFindNext={findReplace.findNext}
+          onReplaceCurrent={findReplace.replaceCurrent}
+          onReplaceAll={findReplace.replaceAll}
+          onClose={findReplace.closeFind}
         />
 
         <OutlinePopover

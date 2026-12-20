@@ -236,7 +236,6 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  animation: arolia-mode-in var(--motion-micro);
 }
 
 .arolia-tab-pane {
@@ -247,6 +246,21 @@
 }
 
 .arolia-tab-pane[data-active="false"] {
+  display: none;
+}
+
+.arolia-mode-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.arolia-mode-pane[data-active="true"] {
+  animation: arolia-mode-in var(--motion-micro);
+}
+
+.arolia-mode-pane[data-active="false"] {
   display: none;
 }
 

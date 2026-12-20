@@ -5,7 +5,7 @@
 // 边界：只展示提示并响应按键或点击，不直接执行写盘操作。
 
 import { useEffect } from "react";
-import type { Messages } from "../localization/locale";
+import type { Messages } from "../localization/composer";
 
 export interface UnsavedDialogProps {
   fileName: string;

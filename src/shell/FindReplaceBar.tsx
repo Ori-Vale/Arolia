@@ -7,7 +7,7 @@
 import { useEffect, useRef } from "react";
 import { ChevronDown, ChevronRight, ChevronUp, X } from "lucide-react";
 import type { SearchMatchSummary } from "../editor/findReplace";
-import type { Messages } from "../localization/locale";
+import type { Messages } from "../localization/composer";
 import { getMotionDurationMs, useAnimatedPresence, type ResolvedMotion } from "../visual/motion";
 import { Tooltip } from "./Tooltip";
 
@@ -109,39 +109,40 @@ export function FindReplaceBar({
           </button>
         </Tooltip>
 
-        <input
-          ref={findInputRef}
-          type="text"
-          className="arolia-findbar-input"
-          value={query}
-          placeholder={messages.findPlaceholder}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(event) => onQueryChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              onClose();
-            } else if (event.key === "Enter") {
-              event.preventDefault();
-              if (event.shiftKey) {
-                onFindPrev();
-              } else {
-                onFindNext();
+        <div className="arolia-findbar-input-wrap">
+          <input
+            ref={findInputRef}
+            type="text"
+            className="arolia-findbar-input arolia-findbar-find-input"
+            value={query}
+            placeholder={messages.findPlaceholder}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(event) => onQueryChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                onClose();
+              } else if (event.key === "Enter") {
+                event.preventDefault();
+                if (event.shiftKey) {
+                  onFindPrev();
+                } else {
+                  onFindNext();
+                }
               }
-            }
-          }}
-        />
-
-        {countLabel && (
+            }}
+          />
           <span
             className="arolia-findbar-count"
+            data-visible={query.length > 0 || undefined}
             data-empty={!hasMatches || undefined}
+            aria-live="polite"
           >
             {countLabel}
           </span>
-        )}
+        </div>
 
         <Tooltip content={messages.findCaseSensitiveTooltip} side="bottom">
           <button
@@ -180,14 +181,16 @@ export function FindReplaceBar({
           </button>
         </Tooltip>
 
-        <button
-          type="button"
-          className="arolia-findbar-icon-btn"
-          aria-label={messages.closeLabel}
-          onClick={onClose}
-        >
-          <X size={13} strokeWidth={2} />
-        </button>
+        <Tooltip content={messages.closeLabel} side="bottom">
+          <button
+            type="button"
+            className="arolia-findbar-icon-btn"
+            aria-label={messages.closeLabel}
+            onClick={onClose}
+          >
+            <X size={13} strokeWidth={2} />
+          </button>
+        </Tooltip>
       </div>
 
       <div
@@ -215,28 +218,38 @@ export function FindReplaceBar({
                   onClose();
                 } else if (event.key === "Enter") {
                   event.preventDefault();
-                  onReplaceCurrent();
+                  if (event.metaKey || event.ctrlKey) {
+                    onReplaceAll();
+                  } else {
+                    onReplaceCurrent();
+                  }
                 }
               }}
             />
-            <button
-              type="button"
-              className="arolia-findbar-action-btn"
-              disabled={!hasMatches}
-              tabIndex={showReplace ? undefined : -1}
-              onClick={onReplaceCurrent}
-            >
-              {messages.replaceOneBtn}
-            </button>
-            <button
-              type="button"
-              className="arolia-findbar-action-btn"
-              disabled={!hasMatches}
-              tabIndex={showReplace ? undefined : -1}
-              onClick={onReplaceAll}
-            >
-              {messages.replaceAllBtn}
-            </button>
+            <div className="arolia-findbar-replace-actions">
+              <Tooltip content={messages.replaceOneTooltip} side="bottom">
+                <button
+                  type="button"
+                  className="arolia-findbar-action-btn"
+                  disabled={!hasMatches}
+                  tabIndex={showReplace ? undefined : -1}
+                  onClick={onReplaceCurrent}
+                >
+                  {messages.replaceOneBtn}
+                </button>
+              </Tooltip>
+              <Tooltip content={messages.replaceAllTooltip} side="bottom">
+                <button
+                  type="button"
+                  className="arolia-findbar-action-btn"
+                  disabled={!hasMatches}
+                  tabIndex={showReplace ? undefined : -1}
+                  onClick={onReplaceAll}
+                >
+                  {messages.replaceAllBtn}
+                </button>
+              </Tooltip>
+            </div>
           </div>
         </div>
       </div>

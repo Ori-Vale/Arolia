@@ -255,6 +255,20 @@ pub fn normalize_config(mut config: AppConfig) -> AppConfig {
         config.typography.line_height = TypographySettings::default().line_height;
     }
 
+    if !matches!(
+        config.general.theme.as_str(),
+        "follow_system" | "light" | "dark"
+    ) {
+        config.general.theme = "follow_system".to_string();
+    }
+
+    if !matches!(
+        config.general.language.as_str(),
+        "follow_system" | "zh_CN" | "en"
+    ) {
+        config.general.language = "follow_system".to_string();
+    }
+
     if config.general.link_open_mode != "cmd_click" && config.general.link_open_mode != "click" {
         config.general.link_open_mode = "cmd_click".to_string();
     }
@@ -271,6 +285,24 @@ pub fn normalize_config(mut config: AppConfig) -> AppConfig {
         "off" | "1s" | "3s" | "5s"
     ) {
         config.general.auto_save_delay = "3s".to_string();
+    }
+
+    if !matches!(
+        config.typography.font_family.as_str(),
+        "sans" | "serif" | "mono"
+    ) {
+        config.typography.font_family = "sans".to_string();
+    }
+
+    if !matches!(
+        config.typography.letter_spacing.as_str(),
+        "normal" | "relaxed" | "wide"
+    ) {
+        config.typography.letter_spacing = "normal".to_string();
+    }
+
+    if !matches!(config.typography.line_width, 680 | 760 | 860) {
+        config.typography.line_width = TypographySettings::default().line_width;
     }
 
     // 排版模式旧值 "rich" 迁移为 "typeset"，非法值回退排版模式，与前端 EditMode 联合类型保持一致
@@ -588,5 +620,24 @@ mod tests {
         fs::write(&path, "not json").expect("write corrupt state");
         assert_eq!(load_reading_state_from_path(&path), ReadingState::default());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn falls_back_when_enum_fields_are_invalid() {
+        let mut cfg = AppConfig::default();
+        cfg.general.theme = "neon".to_string();
+        cfg.general.language = "klingon".to_string();
+        cfg.general.motion_preset = "bouncy".to_string();
+        cfg.typography.font_family = "comic".to_string();
+        cfg.typography.letter_spacing = "ultra".to_string();
+        cfg.typography.line_width = 9999;
+
+        let normalized = normalize_config(cfg);
+        assert_eq!(normalized.general.theme, "follow_system");
+        assert_eq!(normalized.general.language, "follow_system");
+        assert_eq!(normalized.general.motion_preset, "follow_system");
+        assert_eq!(normalized.typography.font_family, "sans");
+        assert_eq!(normalized.typography.letter_spacing, "normal");
+        assert_eq!(normalized.typography.line_width, 760);
     }
 }

@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import type { AutoSaveDelay, LinkOpenMode, MotionPreset } from "../bridge/settings";
-import type { LanguagePreference, Messages } from "../localization/locale";
+import type { LanguagePreference, Messages } from "../localization/composer";
 import { getMotionDurationMs, useAnimatedPresence, type ResolvedMotion } from "../visual/motion";
 import { SegmentedControl } from "./SegmentedControl";
 import { Tooltip } from "./Tooltip";
@@ -222,14 +222,123 @@ export function SettingsDialog({
   onClose,
 }: SettingsDialogProps) {
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>("general");
+  const modalBodyRef = useRef<HTMLDivElement | null>(null);
+  const autoSaveSubrowsRef = useRef<HTMLDivElement | null>(null);
+  const prevAutoSaveRef = useRef(preferences.autoSave);
+  const scrollTopBeforeExpandRef = useRef<number | null>(null);
+  const expandedSubrowsHeightRef = useRef(0);
   const panelDurationMs = getMotionDurationMs(resolvedMotion, "panel");
   const { mounted, closing } = useAnimatedPresence(open, panelDurationMs);
 
   useEffect(() => {
     if (open) {
       setActiveCategory("general");
+      prevAutoSaveRef.current = preferences.autoSave;
+      scrollTopBeforeExpandRef.current = null;
     }
+    // 仅在弹窗打开瞬间重置页签与展开基线
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // 参考 Gravity Harbor「更多设置」：开启自动保存时随三档大面板时长同步上推，收起时平滑滚回原位
+  useEffect(() => {
+    const wasAutoSave = prevAutoSaveRef.current;
+    prevAutoSaveRef.current = preferences.autoSave;
+    if (!open || activeCategory !== "general" || wasAutoSave === preferences.autoSave) {
+      return;
+    }
+
+    const body = modalBodyRef.current;
+    if (!body) {
+      return;
+    }
+
+    if (preferences.autoSave) {
+      scrollTopBeforeExpandRef.current = body.scrollTop;
+      const revealBottom = () => {
+        const currentBody = modalBodyRef.current;
+        const subrows = autoSaveSubrowsRef.current;
+        if (!currentBody || !subrows) {
+          return;
+        }
+        const bodyRect = currentBody.getBoundingClientRect();
+        const subrowsRect = subrows.getBoundingClientRect();
+        const overflowBottom = subrowsRect.bottom - (bodyRect.bottom - 16);
+        if (overflowBottom > 0.5) {
+          currentBody.scrollTop += overflowBottom;
+        }
+      };
+
+      if (panelDurationMs <= 0) {
+        const raf = window.requestAnimationFrame(revealBottom);
+        return () => window.cancelAnimationFrame(raf);
+      }
+
+      const startTime = performance.now();
+      const totalMs = panelDurationMs + 32;
+      let rafId = 0;
+      const step = (now: number) => {
+        revealBottom();
+        if (now - startTime < totalMs) {
+          rafId = window.requestAnimationFrame(step);
+        }
+      };
+      rafId = window.requestAnimationFrame(step);
+      return () => {
+        if (rafId !== 0) {
+          window.cancelAnimationFrame(rafId);
+        }
+      };
+    }
+
+    const targetScrollTop = scrollTopBeforeExpandRef.current;
+    scrollTopBeforeExpandRef.current = null;
+    if (targetScrollTop === null) {
+      return;
+    }
+    if (panelDurationMs <= 0) {
+      body.scrollTop = targetScrollTop;
+      return;
+    }
+
+    const startScrollTop = body.scrollTop;
+    const delta = startScrollTop - targetScrollTop;
+    if (Math.abs(delta) < 0.5) {
+      return;
+    }
+
+    const startHeight = autoSaveSubrowsRef.current?.getBoundingClientRect().height ?? 0;
+    expandedSubrowsHeightRef.current = startHeight;
+    const startTime = performance.now();
+    const totalMs = panelDurationMs + 32;
+    let rafId = 0;
+    const step = (now: number) => {
+      const currentBody = modalBodyRef.current;
+      const subrows = autoSaveSubrowsRef.current;
+      if (!currentBody) {
+        return;
+      }
+      const elapsed = now - startTime;
+      if (elapsed >= totalMs || !subrows) {
+        currentBody.scrollTop = targetScrollTop;
+        return;
+      }
+      // 逐帧按子面板实际收缩高度比例同步回滚，彻底避免缓动差导致下方行先露半截再回弹
+      const currentHeight = subrows.getBoundingClientRect().height;
+      const ratio =
+        expandedSubrowsHeightRef.current > 1
+          ? Math.max(0, Math.min(1, currentHeight / expandedSubrowsHeightRef.current))
+          : 0;
+      currentBody.scrollTop = targetScrollTop + delta * ratio;
+      rafId = window.requestAnimationFrame(step);
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [activeCategory, open, panelDurationMs, preferences.autoSave]);
 
   if (!mounted) {
     return null;
@@ -365,7 +474,7 @@ export function SettingsDialog({
             </div>
           </div>
 
-          <div className="arolia-modal-body">
+          <div ref={modalBodyRef} className="arolia-modal-body">
             {activeCategory === "general" && (
               <div key="general" className="arolia-setting-section arolia-setting-section-animated">
                 <div className="arolia-setting-row">
@@ -439,18 +548,20 @@ export function SettingsDialog({
                 />
 
                 <div
+                  ref={autoSaveSubrowsRef}
                   className="arolia-setting-subrows"
                   data-open={preferences.autoSave}
                   aria-hidden={!preferences.autoSave}
+                  inert={!preferences.autoSave || undefined}
                 >
                   <div className="arolia-setting-subrows-inner">
                     <div className="arolia-setting-row arolia-setting-subrow">
                       <span>{messages.settingAutoSaveDelayLabel}</span>
-                      <SelectDropdown
+                      <SegmentedControl
+                        compact
                         ariaLabel={messages.settingAutoSaveDelayLabel}
                         value={preferences.autoSaveDelay}
                         options={autoSaveDelayOptions}
-                        motionDurationMs={panelDurationMs}
                         onChange={(autoSaveDelay) => onUpdate({ autoSaveDelay })}
                       />
                     </div>
