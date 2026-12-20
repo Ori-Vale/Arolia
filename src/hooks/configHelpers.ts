@@ -39,7 +39,7 @@ export const MAX_RECENT_FILES = 10; // 最近打开文件上限 (条)
 export const MAX_READING_POSITIONS = 50; // 持久化阅读进度上限 (篇)
 export const SHORTCUT_DEDUP_MS = 80; // 系统菜单与网页按键兜底的防重窗口 (ms)
 export const CONFIG_SAVE_DEBOUNCE_MS = 220; // config.json 防抖写盘延迟 (ms)
-export const READING_STATE_SAVE_DEBOUNCE_MS = 600; // state.json 防抖写盘延迟 (ms)
+export const APP_STATE_SAVE_DEBOUNCE_MS = 450; // state.json 防抖写盘延迟 (ms)
 export const EXTERNAL_POLL_INTERVAL_MS = 2000; // 外部文件变动轻量轮询间隔 (ms)
 export const EMPTY_SEARCH_QUERY = { query: "", caseSensitive: false } as const;
 export const NOOP_CALLBACK = () => {};

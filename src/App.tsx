@@ -18,9 +18,11 @@ import {
 } from "./bridge/files";
 import {
   loadAppConfig,
-  loadReadingState,
+  loadAppState,
   saveAppConfig,
+  saveAppState,
   type AppConfig,
+  type AppState,
 } from "./bridge/settings";
 import {
   confirmAppExit,
@@ -40,6 +42,7 @@ import { SourceEditor } from "./editor/SourceEditor";
 import { analyzeWordCount } from "./editor/wordCount";
 import { formatErrorDetail, getMessages, resolveLocale } from "./localization/composer";
 import {
+  APP_STATE_SAVE_DEBOUNCE_MS,
   AUTO_SAVE_DELAY_MS,
   CONFIG_SAVE_DEBOUNCE_MS,
   EMPTY_SEARCH_QUERY,
@@ -118,6 +121,8 @@ export function App() {
 
   const toastTimerRef = useRef<number | null>(null);
   const configSaveTimerRef = useRef<number | null>(null);
+  const stateSaveTimerRef = useRef<number | null>(null);
+  const buildStateSnapshotRef = useRef<(() => AppState) | null>(null);
   const bannerPulseTimerRef = useRef<number | null>(null);
   const bannerPulseRafRef = useRef(0);
   const bannerLastAlertKeyRef = useRef<string | null>(null);
@@ -143,13 +148,35 @@ export function App() {
   } | null>(null);
   const prevEditModeRef = useRef<EditMode>(editMode);
 
+  const clearPendingStateSave = useCallback(() => {
+    if (stateSaveTimerRef.current !== null) {
+      window.clearTimeout(stateSaveTimerRef.current);
+      stateSaveTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleStateSave = useCallback(() => {
+    if (!isTauriRuntime() || !configHydratedRef.current) {
+      return;
+    }
+    clearPendingStateSave();
+    stateSaveTimerRef.current = window.setTimeout(() => {
+      stateSaveTimerRef.current = null;
+      const snapshot = buildStateSnapshotRef.current?.();
+      if (!snapshot) {
+        return;
+      }
+      void saveAppState(snapshot).catch(() => {});
+    }, APP_STATE_SAVE_DEBOUNCE_MS);
+  }, [clearPendingStateSave]);
+
   const readingPositions = useReadingPositions(
     preferences.rememberReadingPosition,
-    configHydratedRef
+    scheduleStateSave
   );
   const {
-    hydrateReadingState,
-    flushReadingStateSave,
+    hydrateReadingPositions,
+    getReadingPositions,
     setPersistedReadingRatio,
     handleScrollRatioChange,
     getInitialScrollRatio,
@@ -179,6 +206,9 @@ export function App() {
       }
       if (configSaveTimerRef.current !== null) {
         window.clearTimeout(configSaveTimerRef.current);
+      }
+      if (stateSaveTimerRef.current !== null) {
+        window.clearTimeout(stateSaveTimerRef.current);
       }
       if (bannerPulseTimerRef.current !== null) {
         window.clearTimeout(bannerPulseTimerRef.current);
@@ -229,14 +259,14 @@ export function App() {
         }
         unlistenOpenFiles = stopOpenListener;
 
-        const [cfg, readingState] = await Promise.all([
+        const [cfg, appState] = await Promise.all([
           loadAppConfig(),
-          loadReadingState().catch(() => null),
+          loadAppState().catch(() => null),
         ]);
         if (!active) {
           return;
         }
-        hydrateReadingState(readingState);
+        hydrateReadingPositions(appState?.readingPositions);
 
         const loadedPrefs = cfg ? preferencesFromConfig(cfg) : DEFAULT_PREFERENCES;
         const startupMessages = getMessages(resolveLocale(loadedPrefs.language));
@@ -249,14 +279,16 @@ export function App() {
             loadedPrefs
           );
           setPreferences(loadedPrefs);
-          setEditMode(cfg.session.editMode === "source" ? "source" : "typeset");
-          setOutlineOpen(Boolean(cfg.session.outlineOpen));
+        }
+        if (appState) {
+          setEditMode(appState.session.editMode === "source" ? "source" : "typeset");
+          setOutlineOpen(Boolean(appState.session.outlineOpen));
         }
 
         const initialTabs: TabDocument[] = [];
         let restoredActiveId: string | null = null;
-        if (cfg && loadedPrefs.restoreSession && cfg.session.lastOpenFiles.length > 0) {
-          for (const filePath of cfg.session.lastOpenFiles) {
+        if (appState && loadedPrefs.restoreSession && appState.session.lastOpenFiles.length > 0) {
+          for (const filePath of appState.session.lastOpenFiles) {
             try {
               const doc = await readMarkdownFile(filePath);
               const restoredTab: TabDocument = {
@@ -269,7 +301,7 @@ export function App() {
                 diskSignature: { exists: true, modifiedMs: doc.modifiedMs, len: doc.len },
               };
               initialTabs.push(restoredTab);
-              if (doc.path === cfg.session.lastActiveFile) {
+              if (doc.path === appState.session.lastActiveFile) {
                 restoredActiveId = restoredTab.id;
               }
             } catch {
@@ -326,7 +358,7 @@ export function App() {
         setRecentFiles(
           normalizeRecentList([
             ...openedRecentPaths.reverse(),
-            ...(cfg?.session.recentFiles ?? []),
+            ...(appState?.session.recentFiles ?? []),
           ])
         );
         if (initialTabs.length > 0) {
@@ -364,7 +396,7 @@ export function App() {
       active = false;
       unlistenOpenFiles?.();
     };
-  }, [hydrateReadingState, showToast]);
+  }, [hydrateReadingPositions, showToast]);
 
   const activeTab = useMemo(
     () =>
@@ -378,10 +410,9 @@ export function App() {
   const activeContent =
     activeTab.isWelcome && !activeTab.isWelcomeEdited ? welcomeMarkdown : activeTab.content;
 
-  // 构建待落盘的分组 AppConfig 快照（窗口几何在 Rust 侧自动合并）
+  // 构建待落盘的用户偏好 AppConfig 快照（仅存用户设置，不混入运行状态）
   const buildConfigSnapshot = useCallback((): AppConfig => {
     return {
-      window: { width: 1360, height: 880, x: null, y: null },
       general: {
         theme: preferences.theme,
         language: preferences.language,
@@ -408,6 +439,13 @@ export function App() {
         showRevealInFinder: preferences.showRevealInFinder,
         showWordCount: preferences.showWordCount,
       },
+    };
+  }, [preferences]);
+
+  // 构建待落盘的运行期 AppState 快照（窗口几何在 Rust 侧自动合并，阅读进度统一在此合并避免互相覆盖）
+  const buildStateSnapshot = useCallback((): AppState => {
+    return {
+      window: { width: 1360, height: 880, x: null, y: null },
       session: {
         editMode,
         outlineOpen,
@@ -417,8 +455,18 @@ export function App() {
         lastActiveFile: activeTab?.path ?? null,
         recentFiles: normalizeRecentList(recentFiles),
       },
+      readingPositions: getReadingPositions(),
     };
-  }, [activeTab?.path, closingTabIds, editMode, outlineOpen, preferences, recentFiles, tabs]);
+  }, [
+    activeTab?.path,
+    closingTabIds,
+    editMode,
+    getReadingPositions,
+    outlineOpen,
+    recentFiles,
+    tabs,
+  ]);
+  buildStateSnapshotRef.current = buildStateSnapshot;
 
   const clearPendingConfigSave = useCallback(() => {
     if (configSaveTimerRef.current !== null) {
@@ -447,7 +495,7 @@ export function App() {
     });
   }, []);
 
-  // 防抖写入本地 `config.json`
+  // 防抖写入本地 `config.json`（仅在偏好变化时触发）
   useEffect(() => {
     if (!isTauriRuntime() || !configHydratedRef.current) {
       return;
@@ -459,6 +507,12 @@ export function App() {
     }, CONFIG_SAVE_DEBOUNCE_MS);
     return clearPendingConfigSave;
   }, [buildConfigSnapshot, clearPendingConfigSave]);
+
+  // 防抖写入本地 `state.json`（会话、视图与阅读进度统一落盘）
+  useEffect(() => {
+    scheduleStateSave();
+    return clearPendingStateSave;
+  }, [buildStateSnapshot, clearPendingStateSave, scheduleStateSave]);
 
   // 当前标签切换到某种模式时记入按需保活集合，切去另一模式仅查看未改动时可无损保留原撤销栈
   useEffect(() => {
@@ -1041,22 +1095,27 @@ export function App() {
   // ---------------------------------------------------------------------------------------------
   const finishAppExit = useCallback(
     (clearSession = false) => {
+      const hadPendingConfigSave = configSaveTimerRef.current !== null;
       clearPendingConfigSave();
+      clearPendingStateSave();
       setPendingExitMode(null);
-      const snapshot = buildConfigSnapshot();
+      const stateSnapshot = buildStateSnapshot();
       if (clearSession) {
-        snapshot.session.lastOpenFiles = [];
-        snapshot.session.lastActiveFile = null;
+        stateSnapshot.session.lastOpenFiles = [];
+        stateSnapshot.session.lastActiveFile = null;
       }
+      const configSnapshot = hadPendingConfigSave ? buildConfigSnapshot() : null;
       void (async () => {
         if (configHydratedRef.current) {
-          await saveAppConfig(snapshot).catch(() => {});
-          await flushReadingStateSave();
+          if (configSnapshot) {
+            await saveAppConfig(configSnapshot).catch(() => {});
+          }
+          await saveAppState(stateSnapshot).catch(() => {});
         }
         await confirmAppExit();
       })();
     },
-    [buildConfigSnapshot, clearPendingConfigSave, flushReadingStateSave]
+    [buildConfigSnapshot, buildStateSnapshot, clearPendingConfigSave, clearPendingStateSave]
   );
 
   const clearAllClosingTabs = useCallback(() => {
@@ -1070,7 +1129,9 @@ export function App() {
 
   /// 关闭最后一个标签或点击红叉（且未开启自动退出）时，隐藏窗口留在程序坞待命并预置干净空白页（不再自动回到欢迎页）。
   const hideWindowToDock = useCallback(() => {
+    const hadPendingConfigSave = configSaveTimerRef.current !== null;
     clearPendingConfigSave();
+    clearPendingStateSave();
     clearAllClosingTabs();
     setPendingExitMode(null);
     setSettingsOpen(false);
@@ -1085,24 +1146,28 @@ export function App() {
     if (!isTauriRuntime()) {
       return;
     }
-    const snapshot = buildConfigSnapshot();
-    snapshot.session.outlineOpen = false;
-    snapshot.session.lastOpenFiles = [];
-    snapshot.session.lastActiveFile = null;
+    const stateSnapshot = buildStateSnapshot();
+    stateSnapshot.session.outlineOpen = false;
+    stateSnapshot.session.lastOpenFiles = [];
+    stateSnapshot.session.lastActiveFile = null;
+    const configSnapshot = hadPendingConfigSave ? buildConfigSnapshot() : null;
     void (async () => {
       if (configHydratedRef.current) {
-        await saveAppConfig(snapshot).catch(() => {});
-        await flushReadingStateSave();
+        if (configSnapshot) {
+          await saveAppConfig(configSnapshot).catch(() => {});
+        }
+        await saveAppState(stateSnapshot).catch(() => {});
       }
       await hideMainWindow().catch(() => {});
     })();
   }, [
     buildConfigSnapshot,
+    buildStateSnapshot,
     clearAllClosingTabs,
     clearPendingConfigSave,
+    clearPendingStateSave,
     clearSessionScrollRatios,
     findReplace,
-    flushReadingStateSave,
     messages.untitledTab,
   ]);
 
@@ -1395,7 +1460,7 @@ export function App() {
       unlistenClose?.();
       unlistenDrop?.();
     };
-  }, [hydrateReadingState, showToast]);
+  }, []);
 
   // 键盘快捷键兜底：Tauri 下对 `⌘\` 同时留网页兜底（80ms 防重），其余快捷键在浏览器预览时生效
   useEffect(() => {

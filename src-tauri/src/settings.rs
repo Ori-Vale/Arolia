@@ -1,8 +1,8 @@
 // ===============================================================================================
-// 应用设置、窗口几何与会话持久化 (settings)
+// 应用偏好与运行状态持久化 (settings)
 // ===============================================================================================
-// 职责：管理本地 `config.json` 的分组读写、边界钳制、最近文件去重以及实时窗口尺寸跟踪。
-// 边界：只保存偏好设置、窗口边界、会话路径与最近打开列表；绝不存储用户未保存的文档正文。
+// 职责：隔离管理用户偏好 `config.json` 与运行期状态 `state.json`（窗口几何、会话、阅读进度）的原子读写。
+// 边界：只保存偏好设置、窗口边界、会话路径、最近打开列表与阅读进度；绝不存储用户未保存的文档正文。
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -128,10 +128,10 @@ impl Default for BottomBarSettings {
     }
 }
 
-/// 界面视图与标签会话记忆。
+/// 界面视图与标签会话记忆（保存于 `state.json`）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct SessionSettings {
+pub struct SessionState {
     pub edit_mode: String,
     pub outline_open: bool,
     pub last_open_files: Vec<String>,
@@ -139,7 +139,7 @@ pub struct SessionSettings {
     pub recent_files: Vec<String>,
 }
 
-impl Default for SessionSettings {
+impl Default for SessionState {
     fn default() -> Self {
         Self {
             edit_mode: "typeset".to_string(),
@@ -151,15 +151,13 @@ impl Default for SessionSettings {
     }
 }
 
-/// Arolia 持久化到本地 `config.json` 的分组应用配置。
+/// Arolia 持久化到本地 `config.json` 的纯粹用户偏好配置。
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppConfig {
-    pub window: WindowBounds,
     pub general: GeneralSettings,
     pub typography: TypographySettings,
     pub bottom_bar: BottomBarSettings,
-    pub session: SessionSettings,
 }
 
 /// 首次启动时的默认窗口尺寸与最小安全尺寸（逻辑像素）。
@@ -194,7 +192,9 @@ impl Default for ReadingPositionEntry {
 /// 独立保存在 `state.json` 的运行期界面状态（与用户偏好设置 `config.json` 隔离）。
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct ReadingState {
+pub struct AppState {
+    pub window: WindowBounds,
+    pub session: SessionState,
     pub reading_positions: Vec<ReadingPositionEntry>,
 }
 
@@ -305,12 +305,6 @@ pub fn normalize_config(mut config: AppConfig) -> AppConfig {
         config.typography.line_width = TypographySettings::default().line_width;
     }
 
-    // 排版模式旧值 "rich" 迁移为 "typeset"，非法值回退排版模式，与前端 EditMode 联合类型保持一致
-    if !matches!(config.session.edit_mode.as_str(), "typeset" | "source") {
-        config.session.edit_mode = "typeset".to_string();
-    }
-
-    config.session.recent_files = normalize_recent_files(config.session.recent_files);
     config
 }
 
@@ -370,8 +364,14 @@ pub fn save_config_to_path(path: &Path, config: &AppConfig) -> Result<(), String
     write_json_atomically(path, CONFIG_FILE_NAME, &payload)
 }
 
-/// 清洗并裁剪阅读进度列表：跳过无效条目、钳制比例到 `0.0..=1.0`（保留 4 位小数）、按先入先保留去重并限制最多 50 篇。
-pub fn normalize_reading_state(state: ReadingState) -> ReadingState {
+/// 清洗并裁剪运行期状态：规范编辑模式与最近文件列表，并按先入先保留去重阅读进度（上限 50 篇，比例钳制到 `0.0..=1.0`）。
+pub fn normalize_app_state(mut state: AppState) -> AppState {
+    // 排版模式旧值 "rich" 迁移为 "typeset"，非法值回退排版模式，与前端 EditMode 联合类型保持一致
+    if !matches!(state.session.edit_mode.as_str(), "typeset" | "source") {
+        state.session.edit_mode = "typeset".to_string();
+    }
+    state.session.recent_files = normalize_recent_files(state.session.recent_files);
+
     let mut normalized = Vec::with_capacity(MAX_READING_POSITIONS);
     for entry in state.reading_positions {
         let trimmed = entry.path.trim();
@@ -394,68 +394,67 @@ pub fn normalize_reading_state(state: ReadingState) -> ReadingState {
             break;
         }
     }
-    ReadingState {
-        reading_positions: normalized,
-    }
+    state.reading_positions = normalized;
+    state
 }
 
-/// 从指定路径读取 `state.json`；文件不存在或损坏时安静回退到空状态。
-pub fn load_reading_state_from_path(path: &Path) -> ReadingState {
+/// 从指定路径读取 `state.json`；文件不存在或损坏时安静回退到默认状态。
+pub fn load_app_state_from_path(path: &Path) -> AppState {
     let Ok(raw) = fs::read_to_string(path) else {
-        return ReadingState::default();
+        return AppState::default();
     };
-    let state = serde_json::from_str::<ReadingState>(&raw).unwrap_or_default();
-    normalize_reading_state(state)
+    let state = serde_json::from_str::<AppState>(&raw).unwrap_or_default();
+    normalize_app_state(state)
 }
 
 /// 原子写入 `state.json`。
-pub fn save_reading_state_to_path(path: &Path, state: &ReadingState) -> Result<(), String> {
-    let clean = normalize_reading_state(state.clone());
+pub fn save_app_state_to_path(path: &Path, state: &AppState) -> Result<(), String> {
+    let clean = normalize_app_state(state.clone());
     let payload = serde_json::to_string_pretty(&clean)
-        .map_err(|err| format!("Failed to serialize reading state: {}", err))?;
+        .map_err(|err| format!("Failed to serialize app state: {}", err))?;
     write_json_atomically(path, STATE_FILE_NAME, &payload)
 }
 
-/// 读取当前持久化的应用配置，并附带内存中最新的窗口尺寸。
+/// 读取当前持久化的用户偏好配置（`config.json`）。
 #[tauri::command]
-pub fn load_app_config(
-    app: AppHandle,
-    bounds: State<'_, LiveWindowBounds>,
-) -> Result<AppConfig, String> {
+pub fn load_app_config(app: AppHandle) -> Result<AppConfig, String> {
     let path = config_file_path(&app)?;
-    let mut config = load_config_from_path(&path);
-    if let Ok(live) = bounds.0.lock() {
-        config.window = live.clone();
-    }
-    Ok(config)
+    Ok(load_config_from_path(&path))
 }
 
-/// 保存前端提交的配置，并自动合并 Rust 侧实时跟踪的窗口大小与位置。
+/// 保存前端提交的用户偏好配置（`config.json`）。
 #[tauri::command]
-pub fn save_app_config(
-    app: AppHandle,
-    bounds: State<'_, LiveWindowBounds>,
-    mut config: AppConfig,
-) -> Result<(), String> {
-    if let Ok(live) = bounds.0.lock() {
-        config.window = live.clone();
-    }
+pub fn save_app_config(app: AppHandle, config: AppConfig) -> Result<(), String> {
     let path = config_file_path(&app)?;
     save_config_to_path(&path, &config)
 }
 
-/// 读取独立存放于 `state.json` 的阅读进度状态。
+/// 读取独立存放于 `state.json` 的运行期状态，并附带内存中最新的窗口尺寸。
 #[tauri::command]
-pub fn load_reading_state(app: AppHandle) -> Result<ReadingState, String> {
+pub fn load_app_state(
+    app: AppHandle,
+    bounds: State<'_, LiveWindowBounds>,
+) -> Result<AppState, String> {
     let path = state_file_path(&app)?;
-    Ok(load_reading_state_from_path(&path))
+    let mut state = load_app_state_from_path(&path);
+    if let Ok(live) = bounds.0.lock() {
+        state.window = live.clone();
+    }
+    Ok(state)
 }
 
-/// 将阅读进度状态持久化到 `state.json`。
+/// 保存前端提交的运行期状态至 `state.json`，并自动合并 Rust 侧实时跟踪的窗口大小与位置。
 #[tauri::command]
-pub fn save_reading_state(app: AppHandle, state: ReadingState) -> Result<(), String> {
+pub fn save_app_state(
+    app: AppHandle,
+    bounds: State<'_, LiveWindowBounds>,
+    mut state: AppState,
+) -> Result<(), String> {
+    if let Ok(live) = bounds.0.lock() {
+        state.window = live.clone();
+    }
     let path = state_file_path(&app)?;
-    save_reading_state_to_path(&path, &state)
+    save_app_state_to_path(&path, &state)
 }
 
 #[cfg(test)]
@@ -499,9 +498,6 @@ mod tests {
         cfg.typography.font_size = 10; // 低于最小值 12，落盘应钳制到 12
         cfg.typography.line_height = 1.9;
         cfg.bottom_bar.show_reveal_in_finder = true;
-        cfg.session.outline_open = true;
-        cfg.window.width = 1440.0;
-        cfg.window.height = 920.0;
 
         save_config_to_path(&path, &cfg).expect("save config should succeed");
         let loaded = load_config_from_path(&path);
@@ -517,14 +513,13 @@ mod tests {
         assert_eq!(loaded.typography.font_size, MIN_FONT_SIZE);
         assert_eq!(loaded.typography.line_height, 1.9);
         assert!(loaded.bottom_bar.show_reveal_in_finder);
-        assert!(loaded.session.outline_open);
-        assert_eq!(loaded.window.width, 1440.0);
 
         let raw = fs::read_to_string(&path).expect("read saved config json");
         assert!(raw.contains("\"general\""));
         assert!(raw.contains("\"typography\""));
         assert!(raw.contains("\"bottomBar\""));
-        assert!(raw.contains("\"session\""));
+        assert!(!raw.contains("\"window\""));
+        assert!(!raw.contains("\"session\""));
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -579,9 +574,17 @@ mod tests {
             },
         );
 
-        let normalized = normalize_reading_state(ReadingState {
+        let normalized = normalize_app_state(AppState {
+            session: SessionState {
+                edit_mode: "rich".to_string(),
+                recent_files: vec![" /tmp/a.md ".to_string(), "/tmp/a.md".to_string()],
+                ..SessionState::default()
+            },
             reading_positions: entries,
+            ..AppState::default()
         });
+        assert_eq!(normalized.session.edit_mode, "typeset");
+        assert_eq!(normalized.session.recent_files, vec!["/tmp/a.md"]);
         assert_eq!(normalized.reading_positions.len(), MAX_READING_POSITIONS);
         assert_eq!(normalized.reading_positions[0].path, "/tmp/clamped.md");
         assert_eq!(normalized.reading_positions[0].ratio, 1.0);
@@ -600,25 +603,43 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("arolia_state_roundtrip_{}", unique));
         let path = dir.join("state.json");
 
-        assert_eq!(load_reading_state_from_path(&path), ReadingState::default());
+        assert_eq!(load_app_state_from_path(&path), AppState::default());
 
-        let state = ReadingState {
+        let state = AppState {
+            window: WindowBounds {
+                width: 1440.0,
+                height: 920.0,
+                x: Some(80.0),
+                y: Some(60.0),
+            },
+            session: SessionState {
+                edit_mode: "source".to_string(),
+                outline_open: true,
+                last_open_files: vec!["/tmp/sample.md".to_string()],
+                last_active_file: Some("/tmp/sample.md".to_string()),
+                recent_files: vec!["/tmp/sample.md".to_string()],
+            },
             reading_positions: vec![ReadingPositionEntry {
                 path: "/tmp/sample.md".to_string(),
                 ratio: 0.345678,
             }],
         };
-        save_reading_state_to_path(&path, &state).expect("save reading state should succeed");
-        let loaded = load_reading_state_from_path(&path);
+        save_app_state_to_path(&path, &state).expect("save app state should succeed");
+        let loaded = load_app_state_from_path(&path);
+        assert_eq!(loaded.window.width, 1440.0);
+        assert_eq!(loaded.session.edit_mode, "source");
+        assert!(loaded.session.outline_open);
         assert_eq!(loaded.reading_positions.len(), 1);
         assert_eq!(loaded.reading_positions[0].path, "/tmp/sample.md");
         assert_eq!(loaded.reading_positions[0].ratio, 0.3457);
 
         let raw = fs::read_to_string(&path).expect("read state json");
+        assert!(raw.contains("\"window\""));
+        assert!(raw.contains("\"session\""));
         assert!(raw.contains("\"readingPositions\""));
 
         fs::write(&path, "not json").expect("write corrupt state");
-        assert_eq!(load_reading_state_from_path(&path), ReadingState::default());
+        assert_eq!(load_app_state_from_path(&path), AppState::default());
         let _ = fs::remove_dir_all(&dir);
     }
 

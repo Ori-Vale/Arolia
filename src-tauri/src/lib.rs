@@ -14,9 +14,10 @@ use files::{
     OpenedPaths, SUPPORTED_MARKDOWN_EXTENSIONS,
 };
 use settings::{
-    config_file_path, load_app_config, load_config_from_path, load_reading_state, save_app_config,
-    save_config_to_path, save_reading_state, LiveWindowBounds, WindowBounds, DEFAULT_WINDOW_HEIGHT,
-    DEFAULT_WINDOW_WIDTH, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
+    config_file_path, load_app_config, load_app_state, load_app_state_from_path,
+    load_config_from_path, save_app_config, save_app_state, save_app_state_to_path,
+    state_file_path, LiveWindowBounds, WindowBounds, DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH,
+    MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -248,15 +249,15 @@ fn hide_main_window(app: AppHandle) {
     }
 }
 
-/// 前端确认退出后保存当前窗口边界并结束桌面程序。
+/// 前端确认退出后保存当前窗口边界到 `state.json` 并结束桌面程序。
 #[tauri::command]
 fn confirm_app_exit(app: AppHandle, bounds: State<'_, LiveWindowBounds>) {
-    if let Ok(path) = config_file_path(&app) {
-        let mut config = load_config_from_path(&path);
+    if let Ok(path) = state_file_path(&app) {
+        let mut state = load_app_state_from_path(&path);
         if let Ok(live) = bounds.0.lock() {
-            config.window = live.clone();
+            state.window = live.clone();
         }
-        let _ = save_config_to_path(&path, &config);
+        let _ = save_app_state_to_path(&path, &state);
     }
     app.exit(0);
 }
@@ -288,15 +289,18 @@ pub fn run() {
             let initial_config = config_file_path(app.handle())
                 .map(|path| load_config_from_path(&path))
                 .unwrap_or_default();
+            let initial_state = state_file_path(app.handle())
+                .map(|path| load_app_state_from_path(&path))
+                .unwrap_or_default();
 
             if let Ok(mut live) = app.state::<LiveWindowBounds>().0.lock() {
-                *live = initial_config.window.clone();
+                *live = initial_state.window.clone();
             }
 
-            // 启动恢复标签与冷启动关联文件都来自配置或系统事件，属可信入口，统一登记为已打开
+            // 启动恢复标签与冷启动关联文件都来自状态文件或系统事件，属可信入口，统一登记为已打开
             {
                 let opened = app.state::<OpenedPaths>();
-                for path in &initial_config.session.last_open_files {
+                for path in &initial_state.session.last_open_files {
                     opened.register(Path::new(path));
                 }
                 if let Ok(queue) = app.state::<OpenFileQueue>().0.lock() {
@@ -309,7 +313,7 @@ pub fn run() {
             let is_zh = menu::resolve_initial_is_zh(&initial_config.general.language);
             let menu = menu::build_app_menu(app.handle(), is_zh)?;
             app.set_menu(menu)?;
-            restore_main_window(app.handle(), &initial_config.window);
+            restore_main_window(app.handle(), &initial_state.window);
             Ok(())
         })
         .on_menu_event(|app, event| {
@@ -325,8 +329,8 @@ pub fn run() {
             reveal_in_finder,
             load_app_config,
             save_app_config,
-            load_reading_state,
-            save_reading_state,
+            load_app_state,
+            save_app_state,
             sync_app_menu,
             show_main_window,
             hide_main_window,

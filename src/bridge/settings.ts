@@ -1,8 +1,8 @@
 // ===============================================================================================
-// 应用配置与持久化桥接 (bridge/settings)
+// 应用偏好与运行状态桥接 (bridge/settings)
 // ===============================================================================================
-// 职责：声明本地 `config.json` 分组配置类型，并负责前后端之间的读取与写入调用。
-// 边界：只承载偏好设置、排版指标与会话元数据，不存储未保存草稿正文。
+// 职责：声明用户偏好 `config.json` 与运行状态 `state.json` 的分组类型，并负责前后端之间的读写调用。
+// 边界：只承载偏好设置、排版指标、窗口几何、会话路径与阅读进度，不存储未保存草稿正文。
 
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "./platform";
@@ -47,7 +47,7 @@ export interface BottomBarSettings {
   showWordCount: boolean;
 }
 
-export interface SessionSettings {
+export interface SessionState {
   editMode: "typeset" | "source";
   outlineOpen: boolean;
   lastOpenFiles: string[];
@@ -56,11 +56,9 @@ export interface SessionSettings {
 }
 
 export interface AppConfig {
-  window: WindowBounds;
   general: GeneralSettings;
   typography: TypographySettings;
   bottomBar: BottomBarSettings;
-  session: SessionSettings;
 }
 
 export interface ReadingPositionEntry {
@@ -68,11 +66,13 @@ export interface ReadingPositionEntry {
   ratio: number;
 }
 
-export interface ReadingState {
+export interface AppState {
+  window: WindowBounds;
+  session: SessionState;
   readingPositions: ReadingPositionEntry[];
 }
 
-/// 读取本地 `config.json` 配置（浏览器预览返回 null）。
+/// 读取本地 `config.json` 用户偏好配置（浏览器预览返回 null）。
 export async function loadAppConfig(): Promise<AppConfig | null> {
   if (!isTauriRuntime()) {
     return null;
@@ -80,7 +80,7 @@ export async function loadAppConfig(): Promise<AppConfig | null> {
   return invoke<AppConfig>("load_app_config");
 }
 
-/// 将应用配置持久化到本地 `config.json`。
+/// 将用户偏好配置持久化到本地 `config.json`。
 export async function saveAppConfig(config: AppConfig): Promise<void> {
   if (!isTauriRuntime()) {
     return;
@@ -88,18 +88,18 @@ export async function saveAppConfig(config: AppConfig): Promise<void> {
   await invoke<void>("save_app_config", { config });
 }
 
-/// 读取独立存放于 `state.json` 的阅读进度状态（浏览器预览返回 null）。
-export async function loadReadingState(): Promise<ReadingState | null> {
+/// 读取独立存放于 `state.json` 的运行期状态（浏览器预览返回 null）。
+export async function loadAppState(): Promise<AppState | null> {
   if (!isTauriRuntime()) {
     return null;
   }
-  return invoke<ReadingState>("load_reading_state");
+  return invoke<AppState>("load_app_state");
 }
 
-/// 将阅读进度状态持久化到 `state.json`。
-export async function saveReadingState(state: ReadingState): Promise<void> {
+/// 将运行期状态持久化到 `state.json`。
+export async function saveAppState(state: AppState): Promise<void> {
   if (!isTauriRuntime()) {
     return;
   }
-  await invoke<void>("save_reading_state", { state });
+  await invoke<void>("save_app_state", { state });
 }

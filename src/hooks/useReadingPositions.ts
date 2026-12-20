@@ -1,46 +1,30 @@
 // ===============================================================================================
-// 阅读滚动进度记录与持久化 (hooks/useReadingPositions)
+// 阅读滚动进度记录 (hooks/useReadingPositions)
 // ===============================================================================================
-// 职责：管理会话内标签滚动比例与持久化到 `state.json` 的最近 50 篇阅读进度（MRU 顺序）。
-// 边界：与用户偏好 `config.json` 隔离；不直接操控 DOM 滚动容器。
+// 职责：管理会话内标签滚动比例与待随 `state.json` 统一落盘的最近 50 篇阅读进度（MRU 顺序）。
+// 边界：不直接发起 IPC 写入；变更时通知外层统一调度 `state.json` 保存，避免与窗口/会话写入互相覆盖。
 
-import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
-import { saveReadingState, type ReadingState } from "../bridge/settings";
-import { isTauriRuntime } from "../bridge/platform";
-import {
-  MAX_READING_POSITIONS,
-  READING_STATE_SAVE_DEBOUNCE_MS,
-  type TabDocument,
-} from "./configHelpers";
+import { useCallback, useRef } from "react";
+import type { ReadingPositionEntry } from "../bridge/settings";
+import { MAX_READING_POSITIONS, type TabDocument } from "./configHelpers";
 
 export function useReadingPositions(
   rememberReadingPosition: boolean,
-  configHydratedRef: MutableRefObject<boolean>
+  onPersistedPositionsChange: () => void
 ) {
-  const readingStateSaveTimerRef = useRef<number | null>(null);
-  const readingStateDirtyRef = useRef(false);
+  const onChangeRef = useRef(onPersistedPositionsChange);
+  onChangeRef.current = onPersistedPositionsChange;
   const sessionScrollRatiosRef = useRef<Map<string, number>>(new Map());
   // 持久化阅读进度按 MRU 顺序存放：最旧在前、最新在后，序列化时反转写入 `state.json`
   const persistedScrollRatiosRef = useRef<Map<string, number>>(new Map());
 
-  const clearPendingReadingStateSave = useCallback(() => {
-    if (readingStateSaveTimerRef.current !== null) {
-      window.clearTimeout(readingStateSaveTimerRef.current);
-      readingStateSaveTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    return clearPendingReadingStateSave;
-  }, [clearPendingReadingStateSave]);
-
-  const hydrateReadingState = useCallback((readingState: ReadingState | null) => {
-    if (!readingState) {
+  const hydrateReadingPositions = useCallback((entries: ReadingPositionEntry[] | undefined) => {
+    if (!entries) {
       return;
     }
     const restoredMap = new Map<string, number>();
-    for (let i = readingState.readingPositions.length - 1; i >= 0; i -= 1) {
-      const entry = readingState.readingPositions[i];
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      const entry = entries[i];
       if (entry.path && Number.isFinite(entry.ratio)) {
         restoredMap.delete(entry.path);
         restoredMap.set(entry.path, Math.max(0, Math.min(1, entry.ratio)));
@@ -49,52 +33,27 @@ export function useReadingPositions(
     persistedScrollRatiosRef.current = restoredMap;
   }, []);
 
-  const buildReadingStateSnapshot = useCallback((): ReadingState => {
-    const entries = Array.from(persistedScrollRatiosRef.current.entries())
+  const getReadingPositions = useCallback((): ReadingPositionEntry[] => {
+    return Array.from(persistedScrollRatiosRef.current.entries())
       .reverse()
       .slice(0, MAX_READING_POSITIONS)
       .map(([path, ratio]) => ({ path, ratio }));
-    return { readingPositions: entries };
   }, []);
 
-  const flushReadingStateSave = useCallback(async () => {
-    clearPendingReadingStateSave();
-    if (!isTauriRuntime() || !configHydratedRef.current || !readingStateDirtyRef.current) {
-      return;
+  const setPersistedReadingRatio = useCallback((filePath: string, ratio: number) => {
+    const normalized = Math.round(Math.max(0, Math.min(1, ratio)) * 10_000) / 10_000;
+    const map = persistedScrollRatiosRef.current;
+    map.delete(filePath);
+    map.set(filePath, normalized);
+    while (map.size > MAX_READING_POSITIONS) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey === undefined) {
+        break;
+      }
+      map.delete(oldestKey);
     }
-    readingStateDirtyRef.current = false;
-    await saveReadingState(buildReadingStateSnapshot()).catch(() => {});
-  }, [buildReadingStateSnapshot, clearPendingReadingStateSave, configHydratedRef]);
-
-  const setPersistedReadingRatio = useCallback(
-    (filePath: string, ratio: number) => {
-      const normalized = Math.round(Math.max(0, Math.min(1, ratio)) * 10_000) / 10_000;
-      const map = persistedScrollRatiosRef.current;
-      map.delete(filePath);
-      map.set(filePath, normalized);
-      while (map.size > MAX_READING_POSITIONS) {
-        const oldestKey = map.keys().next().value;
-        if (oldestKey === undefined) {
-          break;
-        }
-        map.delete(oldestKey);
-      }
-      if (!isTauriRuntime() || !configHydratedRef.current) {
-        return;
-      }
-      readingStateDirtyRef.current = true;
-      clearPendingReadingStateSave();
-      readingStateSaveTimerRef.current = window.setTimeout(() => {
-        readingStateSaveTimerRef.current = null;
-        if (!readingStateDirtyRef.current) {
-          return;
-        }
-        readingStateDirtyRef.current = false;
-        void saveReadingState(buildReadingStateSnapshot()).catch(() => {});
-      }, READING_STATE_SAVE_DEBOUNCE_MS);
-    },
-    [buildReadingStateSnapshot, clearPendingReadingStateSave, configHydratedRef]
-  );
+    onChangeRef.current();
+  }, []);
 
   const handleScrollRatioChange = useCallback(
     (tabId: string, filePath: string | null, ratio: number) => {
@@ -134,8 +93,8 @@ export function useReadingPositions(
   }, []);
 
   return {
-    hydrateReadingState,
-    flushReadingStateSave,
+    hydrateReadingPositions,
+    getReadingPositions,
     setPersistedReadingRatio,
     handleScrollRatioChange,
     getInitialScrollRatio,
