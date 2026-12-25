@@ -18,7 +18,7 @@ export interface ConflictDiffDialogProps {
   resolvedMotion: ResolvedMotion;
   messages: Messages;
   onSaveCopy: () => void;
-  onKeepCurrent: () => void;
+  onDismiss: () => void;
   onLoadDisk: () => void;
   onClose: () => void;
 }
@@ -29,7 +29,7 @@ interface RenderedHunk {
   closing: boolean;
 }
 
-/// 生成稳定且能区分区块内容变化的键，让未变区块保持原位，增删或变化区块各自触发进出场动效。
+/** 生成稳定且能区分区块内容变化的键，让未变区块保持原位，增删或变化区块各自触发进出场动效。 */
 function getHunkKey(hunk: DiffHunk): string {
   const fingerprint = hunk.lines.map((line) => `${line.kind}:${line.text}`).join("\n");
   return `${hunk.currentStart}:${hunk.diskStart}:${fingerprint}`;
@@ -43,7 +43,7 @@ export function ConflictDiffDialog({
   resolvedMotion,
   messages,
   onSaveCopy,
-  onKeepCurrent,
+  onDismiss,
   onLoadDisk,
   onClose,
 }: ConflictDiffDialogProps) {
@@ -228,8 +228,8 @@ export function ConflictDiffDialog({
             >
               {messages.conflictLoadDiskBtn}
             </button>
-            <button type="button" className="arolia-btn" onClick={onKeepCurrent}>
-              {messages.externalKeepCurrentBtn}
+            <button type="button" className="arolia-btn" onClick={onDismiss}>
+              {messages.externalDismissBtn}
             </button>
           </div>
         </div>

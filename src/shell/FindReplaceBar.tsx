@@ -1,12 +1,12 @@
 // ===============================================================================================
 // 跨模式悬浮查找与替换条 (shell/FindReplaceBar)
 // ===============================================================================================
-// 职责：为排版模式与源码模式提供统一的右上角轻量查找/替换交互界面，切换模式不丢失搜索状态。
+// 职责：为排版视图与源码视图提供统一的右上角轻量查找/替换交互界面，切换视图不丢失搜索状态。
 // 边界：只托管输入框与指令按钮，实际全文匹配高亮、滚动跳转与替换写入由当前激活编辑器执行。
 
 import { useEffect, useRef } from "react";
 import { ChevronDown, ChevronRight, ChevronUp, X } from "lucide-react";
-import type { SearchMatchSummary } from "../editor/findReplace";
+import type { FindMatchSummary } from "../editor/findReplace";
 import type { Messages } from "../localization/composer";
 import { getMotionDurationMs, useAnimatedPresence, type ResolvedMotion } from "../visual/motion";
 import { Tooltip } from "./Tooltip";
@@ -17,7 +17,7 @@ export interface FindReplaceBarProps {
   query: string;
   replaceText: string;
   caseSensitive: boolean;
-  summary: SearchMatchSummary;
+  summary: FindMatchSummary;
   focusRequestSeq: number;
   focusTarget: "find" | "replace";
   resolvedMotion: ResolvedMotion;

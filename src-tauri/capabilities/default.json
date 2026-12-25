@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Arolia 主窗口与本地文件对话框最小权限",
+  "description": "Arolia 主窗口基础与窗口控制最小权限",
   "windows": ["main"],
   "permissions": [
     "core:default",

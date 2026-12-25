@@ -4,7 +4,7 @@
 // 职责：渲染集成 macOS 交通灯的胶囊标签栏、「排版 / 源码」切换、大纲开关与设置入口。
 // 边界：只负责展示标签列表与触发回调，不直接读写磁盘或管理标签数据结构。
 
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { List, Menu, Plus, Settings, X } from "lucide-react";
 import type { Messages } from "../localization/composer";
 import { getMotionDurationMs, useAnimatedPresence, type ResolvedMotion } from "../visual/motion";
@@ -89,6 +89,7 @@ export function TabBar({
   onToggleMaximizeWindow,
   onCloseWindow,
 }: TabBarProps) {
+  const tabsScrollRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const appMenuWrapRef = useRef<HTMLDivElement | null>(null);
   const activeDragCleanupRef = useRef<(() => void) | null>(null);
@@ -96,6 +97,7 @@ export function TabBar({
   const suppressAnimRafRef = useRef(0);
   const [dragState, setDragState] = useState<TabDragState | null>(null);
   const [suppressEnterAnim, setSuppressEnterAnim] = useState(false);
+  const [overflowEdges, setOverflowEdges] = useState({ left: false, right: false });
   const [appMenuOpen, setAppMenuOpen] = useState(false);
   const appMenuPresence = useAnimatedPresence(
     appMenuOpen,
@@ -140,6 +142,70 @@ export function TabBar({
       }
     };
   }, []);
+
+  const syncOverflow = useCallback(() => {
+    const scrollEl = tabsScrollRef.current;
+    if (!scrollEl) {
+      return;
+    }
+    const left = scrollEl.scrollLeft > 1;
+    const right = scrollEl.scrollLeft + scrollEl.clientWidth < scrollEl.scrollWidth - 1;
+    setOverflowEdges((prev) =>
+      prev.left === left && prev.right === right ? prev : { left, right }
+    );
+  }, []);
+
+  // 标签数量或标题/状态变化时立即刷新左右溢出渐隐（覆盖另存长文件名等数量不变的情况）
+  const tabLayoutKey = tabs
+    .map(
+      (tab) =>
+        `${tab.id}:${tab.fileName}:${tab.isDirty ? 1 : 0}:${tab.hasExternalAlert ? 1 : 0}:${tab.isClosing ? 1 : 0}`
+    )
+    .join("|");
+
+  // 同步标签栏左右溢出渐隐标记，并支持直接用鼠标纵向滚轮横向滑动标签
+  useEffect(() => {
+    const scrollEl = tabsScrollRef.current;
+    if (!scrollEl) {
+      return;
+    }
+    const handleWheel = (event: WheelEvent) => {
+      if (scrollEl.scrollWidth <= scrollEl.clientWidth + 1) {
+        return;
+      }
+      if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+        event.preventDefault();
+        scrollEl.scrollLeft += event.deltaY;
+      }
+    };
+    syncOverflow();
+    scrollEl.addEventListener("scroll", syncOverflow, { passive: true });
+    scrollEl.addEventListener("wheel", handleWheel, { passive: false });
+    const observer = new ResizeObserver(syncOverflow);
+    observer.observe(scrollEl);
+    return () => {
+      scrollEl.removeEventListener("scroll", syncOverflow);
+      scrollEl.removeEventListener("wheel", handleWheel);
+      observer.disconnect();
+    };
+  }, [syncOverflow]);
+
+  useEffect(() => {
+    syncOverflow();
+  }, [syncOverflow, tabLayoutKey]);
+
+  // 切换或新建标签时自动滚入可视区，避免新标签落在右侧裁切区域外
+  useEffect(() => {
+    const activeEl = tabRefs.current.get(activeTabId);
+    if (!activeEl) {
+      return;
+    }
+    activeEl.scrollIntoView({
+      behavior: resolvedMotion === "reduced" ? "auto" : "smooth",
+      block: "nearest",
+      inline: "nearest",
+    });
+  }, [activeTabId, tabs.length, resolvedMotion]);
 
   const handleMouseUpTab = (event: MouseEvent<HTMLDivElement>, id: string, isClosing?: boolean) => {
     // 鼠标中键快捷关闭标签（正在退场收拢的标签不重复触发）
@@ -228,8 +294,11 @@ export function TabBar({
       const dragged = snapshotRects[latestFromIndex];
       const firstRect = snapshotRects[0];
       const lastRect = snapshotRects[snapshotRects.length - 1];
-      const minDelta = firstRect.left - dragged.left;
-      const maxDelta = lastRect.right - dragged.right;
+      const scrollRect = tabsScrollRef.current?.getBoundingClientRect();
+      const minLeft = scrollRect ? Math.max(firstRect.left, scrollRect.left) : firstRect.left;
+      const maxRight = scrollRect ? Math.min(lastRect.right, scrollRect.right) : lastRect.right;
+      const minDelta = minLeft - dragged.left;
+      const maxDelta = maxRight - dragged.right;
       const clampedDelta = Math.max(minDelta, Math.min(maxDelta, rawDeltaX));
       // 用前进侧边缘而非中心点越过目标中线：避免窄标签拖到较宽的首/尾边缘标签上时无法触发换位
       const draggedLeading = dragged.left + clampedDelta;
@@ -398,11 +467,15 @@ export function TabBar({
         </div>
       )}
 
-      <div
-        className="arolia-tabs-scroll"
-        role="tablist"
-        data-reordering={dragState !== null || suppressEnterAnim ? "true" : undefined}
-      >
+      <div className="arolia-tabs-area">
+        <div
+          ref={tabsScrollRef}
+          className="arolia-tabs-scroll"
+          role="tablist"
+          data-overflow-left={overflowEdges.left || undefined}
+          data-overflow-right={overflowEdges.right || undefined}
+          data-reordering={dragState !== null || suppressEnterAnim ? "true" : undefined}
+        >
         {tabs.map((tab, index) => {
           const isActive = tab.id === activeTabId;
           const isDragging = dragState?.draggingId === tab.id;
@@ -484,6 +557,7 @@ export function TabBar({
             </div>
           );
         })}
+        </div>
 
         <Tooltip content={messages.newTabTooltip} side="bottom">
           <button
@@ -539,7 +613,7 @@ export function TabBar({
       </div>
 
       {showWindowControls && (
-        <div className="arolia-window-controls" aria-label="Window controls">
+        <div className="arolia-window-controls" aria-label={messages.windowControlsAriaLabel}>
           <Tooltip content={messages.windowMinimizeTooltip} side="bottom">
             <button
               type="button"

@@ -1,7 +1,7 @@
 /* ===============================================================================================
  * Markdown 正文与双模编辑器样式 (visual/prose.css)
  * ===============================================================================================
- * 职责：定义排版模式（Milkdown / ProseMirror）的阅读排版、代码块与内嵌 HTML 渲染，以及源码模式容器。
+ * 职责：定义排版视图（Milkdown / ProseMirror）的阅读排版、代码块与内嵌 HTML 渲染，以及源码视图容器。
  * 边界：只管正文画布内的内容与编辑器表面，不含壳体布局与浮层控件样式；尺度引用 `tokens.css`。
  */
 
@@ -17,6 +17,10 @@
 
 .arolia-typeset-stage[data-welcome="true"] {
   padding-top: clamp(44px, 11vh, 108px);
+}
+
+.arolia-typeset-stage[data-welcome="true"] .ProseMirror {
+  min-height: 0;
 }
 
 .arolia-typeset-host {
@@ -44,7 +48,7 @@
  * --------------------------------------------------------------------------------------------- */
 .arolia-typeset-host .ProseMirror .arolia-codeblock {
   margin: 1.25em 0;
-  border-radius: 12px;
+  border-radius: var(--radius-codeblock);
   background: var(--surface-code-block);
   border: 1px solid var(--border-hairline);
   overflow: hidden;
@@ -271,7 +275,7 @@
   caret-color: var(--caret-color);
 }
 
-/* 自绘柔和光标：细、恒高、与前一个字留出微间跑 */
+/* 自绘柔和光标：细、恒高、与前一个字留出微间距 */
 .arolia-custom-caret {
   position: absolute;
   top: 0;
@@ -297,12 +301,6 @@
   80%,
   100% {
     opacity: 0.12;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root[data-motion="reduced"] .arolia-custom-caret[data-visible="true"] {
-    animation: none;
   }
 }
 
@@ -379,6 +377,83 @@
 
 .arolia-typeset-host .ProseMirror li > p {
   margin: 0;
+}
+
+/* GFM 任务列表：去掉圆点，绘制与 Arolia 圆角和强调色一致的可交互复选框；已勾选仅弱化文字不加删除线 */
+.arolia-typeset-host .ProseMirror li[data-item-type="task"] {
+  position: relative;
+  list-style: none;
+  padding-left: 0.15em;
+}
+
+.arolia-typeset-host .ProseMirror li[data-item-type="task"] > .milkdown-task-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  position: absolute;
+  left: calc(-15px - 0.45em);
+  top: calc((var(--reading-font-size) * var(--reading-line-height) - 15px) / 2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--border-subtle);
+  border-radius: 4.5px;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background var(--motion-micro),
+    border-color var(--motion-micro),
+    transform var(--motion-micro);
+}
+
+.arolia-typeset-host .ProseMirror li[data-item-type="task"] > .milkdown-task-checkbox:hover:not(:disabled):not(:checked) {
+  border-color: var(--text-muted);
+  background: var(--surface-hover);
+}
+
+.arolia-typeset-host .ProseMirror li[data-item-type="task"] > .milkdown-task-checkbox:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.arolia-typeset-host .ProseMirror li[data-item-type="task"] > .milkdown-task-checkbox::after {
+  content: "";
+  width: 4.5px;
+  height: 8px;
+  margin-top: -1.5px;
+  border-right: 1.75px solid var(--text-on-accent);
+  border-bottom: 1.75px solid var(--text-on-accent);
+  transform: rotate(45deg) scale(0.85);
+  opacity: 0;
+  transition:
+    opacity var(--motion-micro),
+    transform var(--motion-micro);
+}
+
+.arolia-typeset-host .ProseMirror li[data-item-type="task"] > .milkdown-task-checkbox:checked {
+  border-color: var(--text-accent);
+  background: var(--text-accent);
+}
+
+.arolia-typeset-host .ProseMirror li[data-item-type="task"] > .milkdown-task-checkbox:checked:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.arolia-typeset-host .ProseMirror li[data-item-type="task"] > .milkdown-task-checkbox:checked::after {
+  opacity: 1;
+  transform: rotate(45deg) scale(1);
+}
+
+.arolia-typeset-host .ProseMirror li[data-item-type="task"] > .milkdown-task-checkbox:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.arolia-typeset-host .ProseMirror li[data-item-type="task"][data-checked="true"] > p {
+  color: var(--text-muted);
+  transition: color var(--motion-micro);
 }
 
 .arolia-typeset-host .ProseMirror li > p + p {
@@ -522,14 +597,13 @@
 }
 
 /* ---------------------------------------------------------------------------------------------
- * 源码模式容器
+ * 源码视图容器
  * --------------------------------------------------------------------------------------------- */
 .arolia-source-host {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  transition: padding-right var(--motion-panel-ease);
 }
 
 .arolia-source-host .cm-editor {
@@ -539,6 +613,9 @@
 
 .arolia-source-host .cm-scroller {
   overflow: auto;
+  box-sizing: border-box;
+  scrollbar-gutter: stable;
+  transition: padding-right var(--motion-panel-ease);
 }
 
 /* ---------------------------------------------------------------------------------------------

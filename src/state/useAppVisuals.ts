@@ -1,8 +1,8 @@
 // ===============================================================================================
-// 全局外观、动效、语言与首帧显窗同步 (hooks/useAppVisuals)
+// 全局外观、动效、语言与首帧显窗同步 (state/useAppVisuals)
 // ===============================================================================================
 // 职责：监听系统深浅色与减弱动效偏好，派生产物（locale/messages/welcome），同步 CSS 变量令牌、系统菜单语言与首帧显窗。
-// 边界：不持有文档标签或磁盘读写逻辑，仅依据传入的用户偏好与就绪态驱动表现层。
+// 边界：不持有文档标签或磁盘读写逻辑，仅依据传入的应用设置与就绪态驱动表现层。
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -12,11 +12,16 @@ import {
   syncAppMenu,
 } from "../bridge/platform";
 import { getMessages, getWelcomeMarkdown, resolveLocale } from "../localization/composer";
-import type { ThemePreference, UserPreferences } from "../shell/SettingsDialog";
 import { getMotionDurationMs } from "../visual/motion";
-import { applyRootVisuals, resolveMotion, resolveTheme } from "./configHelpers";
+import {
+  applyRootVisuals,
+  resolveMotion,
+  resolveTheme,
+  type AppSettings,
+  type ThemePreference,
+} from "./appSettings";
 
-export function useAppVisuals(preferences: UserPreferences, configReady: boolean) {
+export function useAppVisuals(settings: AppSettings, configReady: boolean) {
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window !== "undefined"
       ? window.matchMedia("(prefers-color-scheme: dark)").matches
@@ -34,11 +39,11 @@ export function useAppVisuals(preferences: UserPreferences, configReady: boolean
     resolved: "light" | "dark";
   } | null>(null);
 
-  const locale = useMemo(() => resolveLocale(preferences.language), [preferences.language]);
+  const locale = useMemo(() => resolveLocale(settings.language), [settings.language]);
   const messages = useMemo(() => getMessages(locale), [locale]);
   const welcomeMarkdown = useMemo(() => getWelcomeMarkdown(locale), [locale]);
-  const resolvedTheme = resolveTheme(preferences.theme, systemDark);
-  const resolvedMotion = resolveMotion(preferences.motionPreset, systemReducedMotion);
+  const resolvedTheme = resolveTheme(settings.theme, systemDark);
+  const resolvedMotion = resolveMotion(settings.motionPreset, systemReducedMotion);
 
   // 同步当前运行平台标记至根节点，供样式表按平台适配顶栏留白与滚动条
   useEffect(() => {
@@ -74,7 +79,7 @@ export function useAppVisuals(preferences: UserPreferences, configReady: boolean
     const shouldCrossFade =
       configReady &&
       prevTheme !== null &&
-      prevTheme.pref !== preferences.theme &&
+      prevTheme.pref !== settings.theme &&
       prevTheme.resolved !== resolvedTheme &&
       resolvedMotion !== "reduced";
 
@@ -85,22 +90,22 @@ export function useAppVisuals(preferences: UserPreferences, configReady: boolean
       root.dataset.themeSwitching = "true";
       // 先提交过渡属性再翻写主题变量，确保 WebKit 在单帧内触发颜色交叉淡变
       void root.offsetHeight;
-      applyRootVisuals(resolvedTheme, resolvedMotion, preferences);
+      applyRootVisuals(resolvedTheme, resolvedMotion, settings);
       themeSwitchTimerRef.current = window.setTimeout(() => {
         delete document.documentElement.dataset.themeSwitching;
         themeSwitchTimerRef.current = null;
       }, getMotionDurationMs(resolvedMotion, "panel") + 40);
     } else {
-      applyRootVisuals(resolvedTheme, resolvedMotion, preferences);
+      applyRootVisuals(resolvedTheme, resolvedMotion, settings);
     }
 
     if (configReady) {
       prevThemeStateRef.current = {
-        pref: preferences.theme,
+        pref: settings.theme,
         resolved: resolvedTheme,
       };
     }
-  }, [configReady, preferences, resolvedMotion, resolvedTheme]);
+  }, [configReady, resolvedMotion, resolvedTheme, settings]);
 
   // 首帧配置应用并完成首次布局绘制后，再安全显示主窗口，消除启动字号闪跳
   useEffect(() => {

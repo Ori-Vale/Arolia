@@ -18,80 +18,33 @@ import {
 import { isMacOSPlatform } from "../bridge/platform";
 import type { AutoSaveDelay, LinkOpenMode, MotionPreset } from "../bridge/settings";
 import type { LanguagePreference, Messages } from "../localization/composer";
+import {
+  DEFAULT_TYPOGRAPHY,
+  LINE_HEIGHT_STEP,
+  MAX_FONT_SIZE,
+  MAX_LINE_HEIGHT,
+  MIN_FONT_SIZE,
+  MIN_LINE_HEIGHT,
+  type AppSettings,
+  type FontFamilyPreference,
+  type LetterSpacingPreference,
+  type LineWidthOption,
+  type ThemePreference,
+} from "../state/appSettings";
 import { getMotionDurationMs, useAnimatedPresence, type ResolvedMotion } from "../visual/motion";
 import { SegmentedControl } from "./SegmentedControl";
 import { Tooltip } from "./Tooltip";
 
-export type ThemePreference = "follow_system" | "light" | "dark";
-export type FontFamilyPreference = "sans" | "serif" | "mono";
-export type LetterSpacingPreference = "normal" | "relaxed" | "wide";
-export type LineWidthOption = 680 | 760 | 860;
 type SettingsCategory = "general" | "typography" | "bottomBar";
-
-export interface UserPreferences {
-  theme: ThemePreference;
-  language: LanguagePreference;
-  linkOpenMode: LinkOpenMode;
-  motionPreset: MotionPreset;
-  quitWhenLastTabCloses: boolean;
-  restoreSession: boolean;
-  rememberReadingPosition: boolean;
-  autoSave: boolean;
-  autoSaveDelay: AutoSaveDelay;
-  autoSaveOnBlur: boolean;
-  showLineNumbers: boolean;
-  fontFamily: FontFamilyPreference;
-  fontSize: number;
-  lineHeight: number;
-  letterSpacing: LetterSpacingPreference;
-  lineWidth: LineWidthOption;
-  showPathBar: boolean;
-  showCopyPath: boolean;
-  showRevealInFinder: boolean;
-  showWordCount: boolean;
-}
-
-export const DEFAULT_TYPOGRAPHY = {
-  fontFamily: "sans" as FontFamilyPreference,
-  fontSize: 16,
-  lineHeight: 1.75,
-  letterSpacing: "normal" as LetterSpacingPreference,
-  lineWidth: 760 as LineWidthOption,
-};
-
-export const DEFAULT_PREFERENCES: UserPreferences = {
-  theme: "follow_system",
-  language: "follow_system",
-  linkOpenMode: "cmd_click",
-  motionPreset: "follow_system",
-  quitWhenLastTabCloses: false,
-  restoreSession: true,
-  rememberReadingPosition: true,
-  autoSave: false,
-  autoSaveDelay: "3s",
-  autoSaveOnBlur: true,
-  showLineNumbers: true,
-  ...DEFAULT_TYPOGRAPHY,
-  showPathBar: true,
-  showCopyPath: true,
-  showRevealInFinder: false,
-  showWordCount: true,
-};
 
 export interface SettingsDialogProps {
   open: boolean;
   resolvedMotion: ResolvedMotion;
-  preferences: UserPreferences;
+  settings: AppSettings;
   messages: Messages;
-  onUpdate: (patch: Partial<UserPreferences>) => void;
+  onUpdate: (patch: Partial<AppSettings>) => void;
   onClose: () => void;
 }
-
-const MIN_FONT_SIZE = 12;
-const MAX_FONT_SIZE = 22;
-const MIN_LINE_HEIGHT = 1.45;
-const MAX_LINE_HEIGHT = 2.1;
-const LINE_HEIGHT_STEP = 0.05;
 
 function ToggleRow({
   label,
@@ -119,7 +72,7 @@ function ToggleRow({
   );
 }
 
-/// 轻量的 macOS 质感自定义下拉框，点击外部或按 Esc 自动收起，支持退场动效。
+/** 轻量的 macOS 质感自定义下拉框，点击外部或按 Esc 自动收起，支持退场动效。 */
 function SelectDropdown<T extends string>({
   ariaLabel,
   value,
@@ -217,7 +170,7 @@ function SelectDropdown<T extends string>({
 export function SettingsDialog({
   open,
   resolvedMotion,
-  preferences,
+  settings,
   messages,
   onUpdate,
   onClose,
@@ -225,7 +178,7 @@ export function SettingsDialog({
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>("general");
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
   const autoSaveSubrowsRef = useRef<HTMLDivElement | null>(null);
-  const prevAutoSaveRef = useRef(preferences.autoSave);
+  const prevAutoSaveRef = useRef(settings.autoSave);
   const scrollTopBeforeExpandRef = useRef<number | null>(null);
   const expandedSubrowsHeightRef = useRef(0);
   const panelDurationMs = getMotionDurationMs(resolvedMotion, "panel");
@@ -234,18 +187,18 @@ export function SettingsDialog({
   useEffect(() => {
     if (open) {
       setActiveCategory("general");
-      prevAutoSaveRef.current = preferences.autoSave;
+      prevAutoSaveRef.current = settings.autoSave;
       scrollTopBeforeExpandRef.current = null;
     }
     // 仅在弹窗打开瞬间重置页签与展开基线
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  // 参考 Gravity Harbor「更多设置」：开启自动保存时随三档大面板时长同步上推，收起时平滑滚回原位
+  // 开启自动保存时随大面板时长同步上推内容区确保子项完整可见，收起时按收缩高度平滑滚回原位
   useEffect(() => {
     const wasAutoSave = prevAutoSaveRef.current;
-    prevAutoSaveRef.current = preferences.autoSave;
-    if (!open || activeCategory !== "general" || wasAutoSave === preferences.autoSave) {
+    prevAutoSaveRef.current = settings.autoSave;
+    if (!open || activeCategory !== "general" || wasAutoSave === settings.autoSave) {
       return;
     }
 
@@ -254,7 +207,7 @@ export function SettingsDialog({
       return;
     }
 
-    if (preferences.autoSave) {
+    if (settings.autoSave) {
       scrollTopBeforeExpandRef.current = body.scrollTop;
       const revealBottom = () => {
         const currentBody = modalBodyRef.current;
@@ -339,7 +292,7 @@ export function SettingsDialog({
         window.cancelAnimationFrame(rafId);
       }
     };
-  }, [activeCategory, open, panelDurationMs, preferences.autoSave]);
+  }, [activeCategory, open, panelDurationMs, settings.autoSave]);
 
   if (!mounted) {
     return null;
@@ -352,7 +305,7 @@ export function SettingsDialog({
   };
 
   const categories: { id: SettingsCategory; label: string; icon: typeof SlidersHorizontal }[] = [
-    { id: "general", label: messages.settingsGroupAppearance, icon: SlidersHorizontal },
+    { id: "general", label: messages.settingsGroupGeneral, icon: SlidersHorizontal },
     { id: "typography", label: messages.settingsGroupTypography, icon: Type },
     { id: "bottomBar", label: messages.settingsGroupBottomBar, icon: PanelBottom },
   ];
@@ -407,7 +360,7 @@ export function SettingsDialog({
   ];
 
   const stepLineHeight = (delta: number) => {
-    const next = Math.round((preferences.lineHeight + delta) * 100) / 100;
+    const next = Math.round((settings.lineHeight + delta) * 100) / 100;
     onUpdate({
       lineHeight: Math.min(MAX_LINE_HEIGHT, Math.max(MIN_LINE_HEIGHT, next)),
     });
@@ -482,7 +435,7 @@ export function SettingsDialog({
                   <span>{messages.settingThemeLabel}</span>
                   <SegmentedControl
                     ariaLabel={messages.settingThemeLabel}
-                    value={preferences.theme}
+                    value={settings.theme}
                     options={themeOptions}
                     onChange={(theme) => onUpdate({ theme })}
                   />
@@ -492,7 +445,7 @@ export function SettingsDialog({
                   <span>{messages.settingLanguageLabel}</span>
                   <SelectDropdown
                     ariaLabel={messages.settingLanguageLabel}
-                    value={preferences.language}
+                    value={settings.language}
                     options={languageOptions}
                     motionDurationMs={panelDurationMs}
                     onChange={(language) => onUpdate({ language })}
@@ -504,7 +457,7 @@ export function SettingsDialog({
                   <SegmentedControl
                     className="arolia-segmented-pair"
                     ariaLabel={messages.settingLinkOpenModeLabel}
-                    value={preferences.linkOpenMode}
+                    value={settings.linkOpenMode}
                     options={linkOpenOptions}
                     onChange={(linkOpenMode) => onUpdate({ linkOpenMode })}
                   />
@@ -514,7 +467,7 @@ export function SettingsDialog({
                   <span>{messages.settingMotionLabel}</span>
                   <SegmentedControl
                     ariaLabel={messages.settingMotionLabel}
-                    value={preferences.motionPreset}
+                    value={settings.motionPreset}
                     options={motionOptions}
                     onChange={(motionPreset) => onUpdate({ motionPreset })}
                   />
@@ -523,39 +476,39 @@ export function SettingsDialog({
                 {isMacOSPlatform() && (
                   <ToggleRow
                     label={messages.settingQuitWhenLastTabClosesLabel}
-                    checked={preferences.quitWhenLastTabCloses}
+                    checked={settings.quitWhenLastTabCloses}
                     onToggle={() =>
-                      onUpdate({ quitWhenLastTabCloses: !preferences.quitWhenLastTabCloses })
+                      onUpdate({ quitWhenLastTabCloses: !settings.quitWhenLastTabCloses })
                     }
                   />
                 )}
 
                 <ToggleRow
                   label={messages.settingRestoreSessionLabel}
-                  checked={preferences.restoreSession}
-                  onToggle={() => onUpdate({ restoreSession: !preferences.restoreSession })}
+                  checked={settings.restoreSession}
+                  onToggle={() => onUpdate({ restoreSession: !settings.restoreSession })}
                 />
 
                 <ToggleRow
                   label={messages.settingRememberReadingPositionLabel}
-                  checked={preferences.rememberReadingPosition}
+                  checked={settings.rememberReadingPosition}
                   onToggle={() =>
-                    onUpdate({ rememberReadingPosition: !preferences.rememberReadingPosition })
+                    onUpdate({ rememberReadingPosition: !settings.rememberReadingPosition })
                   }
                 />
 
                 <ToggleRow
                   label={messages.settingAutoSaveLabel}
-                  checked={preferences.autoSave}
-                  onToggle={() => onUpdate({ autoSave: !preferences.autoSave })}
+                  checked={settings.autoSave}
+                  onToggle={() => onUpdate({ autoSave: !settings.autoSave })}
                 />
 
                 <div
                   ref={autoSaveSubrowsRef}
                   className="arolia-setting-subrows"
-                  data-open={preferences.autoSave}
-                  aria-hidden={!preferences.autoSave}
-                  inert={!preferences.autoSave || undefined}
+                  data-open={settings.autoSave}
+                  aria-hidden={!settings.autoSave}
+                  inert={!settings.autoSave || undefined}
                 >
                   <div className="arolia-setting-subrows-inner">
                     <div className="arolia-setting-row arolia-setting-subrow">
@@ -563,7 +516,7 @@ export function SettingsDialog({
                       <SegmentedControl
                         compact
                         ariaLabel={messages.settingAutoSaveDelayLabel}
-                        value={preferences.autoSaveDelay}
+                        value={settings.autoSaveDelay}
                         options={autoSaveDelayOptions}
                         onChange={(autoSaveDelay) => onUpdate({ autoSaveDelay })}
                       />
@@ -572,9 +525,9 @@ export function SettingsDialog({
                     <div className="arolia-setting-subrow">
                       <ToggleRow
                         label={messages.settingAutoSaveOnBlurLabel}
-                        checked={preferences.autoSaveOnBlur}
+                        checked={settings.autoSaveOnBlur}
                         onToggle={() =>
-                          onUpdate({ autoSaveOnBlur: !preferences.autoSaveOnBlur })
+                          onUpdate({ autoSaveOnBlur: !settings.autoSaveOnBlur })
                         }
                       />
                     </div>
@@ -583,8 +536,8 @@ export function SettingsDialog({
 
                 <ToggleRow
                   label={messages.settingLineNumbersLabel}
-                  checked={preferences.showLineNumbers}
-                  onToggle={() => onUpdate({ showLineNumbers: !preferences.showLineNumbers })}
+                  checked={settings.showLineNumbers}
+                  onToggle={() => onUpdate({ showLineNumbers: !settings.showLineNumbers })}
                 />
               </div>
             )}
@@ -598,7 +551,7 @@ export function SettingsDialog({
                   <span>{messages.settingFontFamilyLabel}</span>
                   <SegmentedControl
                     ariaLabel={messages.settingFontFamilyLabel}
-                    value={preferences.fontFamily}
+                    value={settings.fontFamily}
                     options={fontOptions}
                     onChange={(fontFamily) => onUpdate({ fontFamily })}
                   />
@@ -612,23 +565,23 @@ export function SettingsDialog({
                         type="button"
                         className="arolia-stepper-btn"
                         aria-label={messages.decreaseTooltip}
-                        disabled={preferences.fontSize <= MIN_FONT_SIZE}
+                        disabled={settings.fontSize <= MIN_FONT_SIZE}
                         onClick={() =>
-                          onUpdate({ fontSize: Math.max(MIN_FONT_SIZE, preferences.fontSize - 1) })
+                          onUpdate({ fontSize: Math.max(MIN_FONT_SIZE, settings.fontSize - 1) })
                         }
                       >
                         <Minus size={13} strokeWidth={2} />
                       </button>
                     </Tooltip>
-                    <span className="arolia-stepper-value">{preferences.fontSize}px</span>
+                    <span className="arolia-stepper-value">{settings.fontSize}px</span>
                     <Tooltip content={messages.increaseTooltip} side="top">
                       <button
                         type="button"
                         className="arolia-stepper-btn"
                         aria-label={messages.increaseTooltip}
-                        disabled={preferences.fontSize >= MAX_FONT_SIZE}
+                        disabled={settings.fontSize >= MAX_FONT_SIZE}
                         onClick={() =>
-                          onUpdate({ fontSize: Math.min(MAX_FONT_SIZE, preferences.fontSize + 1) })
+                          onUpdate({ fontSize: Math.min(MAX_FONT_SIZE, settings.fontSize + 1) })
                         }
                       >
                         <Plus size={13} strokeWidth={2} />
@@ -645,19 +598,19 @@ export function SettingsDialog({
                         type="button"
                         className="arolia-stepper-btn"
                         aria-label={messages.decreaseTooltip}
-                        disabled={preferences.lineHeight <= MIN_LINE_HEIGHT}
+                        disabled={settings.lineHeight <= MIN_LINE_HEIGHT}
                         onClick={() => stepLineHeight(-LINE_HEIGHT_STEP)}
                       >
                         <Minus size={13} strokeWidth={2} />
                       </button>
                     </Tooltip>
-                    <span className="arolia-stepper-value">{preferences.lineHeight.toFixed(2)}</span>
+                    <span className="arolia-stepper-value">{settings.lineHeight.toFixed(2)}</span>
                     <Tooltip content={messages.increaseTooltip} side="top">
                       <button
                         type="button"
                         className="arolia-stepper-btn"
                         aria-label={messages.increaseTooltip}
-                        disabled={preferences.lineHeight >= MAX_LINE_HEIGHT}
+                        disabled={settings.lineHeight >= MAX_LINE_HEIGHT}
                         onClick={() => stepLineHeight(LINE_HEIGHT_STEP)}
                       >
                         <Plus size={13} strokeWidth={2} />
@@ -670,7 +623,7 @@ export function SettingsDialog({
                   <span>{messages.settingLetterSpacingLabel}</span>
                   <SegmentedControl
                     ariaLabel={messages.settingLetterSpacingLabel}
-                    value={preferences.letterSpacing}
+                    value={settings.letterSpacing}
                     options={letterSpacingOptions}
                     onChange={(letterSpacing) => onUpdate({ letterSpacing })}
                   />
@@ -680,7 +633,7 @@ export function SettingsDialog({
                   <span>{messages.settingLineWidthLabel}</span>
                   <SegmentedControl
                     ariaLabel={messages.settingLineWidthLabel}
-                    value={preferences.lineWidth}
+                    value={settings.lineWidth}
                     options={widthOptions}
                     onChange={(lineWidth) => onUpdate({ lineWidth })}
                   />
@@ -696,26 +649,28 @@ export function SettingsDialog({
                 {/* 顺序与底栏从左到右保持一致 */}
                 <ToggleRow
                   label={messages.settingPathBarLabel}
-                  checked={preferences.showPathBar}
-                  onToggle={() => onUpdate({ showPathBar: !preferences.showPathBar })}
+                  checked={settings.showPathBar}
+                  onToggle={() => onUpdate({ showPathBar: !settings.showPathBar })}
                 />
 
                 <ToggleRow
                   label={messages.settingCopyPathLabel}
-                  checked={preferences.showCopyPath}
-                  onToggle={() => onUpdate({ showCopyPath: !preferences.showCopyPath })}
+                  checked={settings.showCopyPath}
+                  onToggle={() => onUpdate({ showCopyPath: !settings.showCopyPath })}
                 />
 
                 <ToggleRow
-                  label={messages.settingRevealInFinderLabel}
-                  checked={preferences.showRevealInFinder}
-                  onToggle={() => onUpdate({ showRevealInFinder: !preferences.showRevealInFinder })}
+                  label={messages.settingRevealInFileManagerLabel}
+                  checked={settings.showRevealInFileManager}
+                  onToggle={() =>
+                    onUpdate({ showRevealInFileManager: !settings.showRevealInFileManager })
+                  }
                 />
 
                 <ToggleRow
                   label={messages.settingWordCountLabel}
-                  checked={preferences.showWordCount}
-                  onToggle={() => onUpdate({ showWordCount: !preferences.showWordCount })}
+                  checked={settings.showWordCount}
+                  onToggle={() => onUpdate({ showWordCount: !settings.showWordCount })}
                 />
               </div>
             )}

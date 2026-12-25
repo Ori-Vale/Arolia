@@ -23,9 +23,9 @@ import { tags } from "@lezer/highlight";
 import type { OutlineItem } from "./outline";
 import {
   findStringRanges,
-  type EditorSearchHandle,
-  type SearchMatchSummary,
-  type SearchQueryState,
+  type EditorFindHandle,
+  type FindMatchSummary,
+  type FindQueryState,
   type TextMatchRange,
 } from "./findReplace";
 
@@ -38,24 +38,24 @@ export interface SourceEditorProps {
   scrollToLine: { line: number; seq: number } | null;
   outlineItems: OutlineItem[];
   autoFocus?: boolean;
-  searchQuery?: SearchQueryState;
-  searchHandleRef?: MutableRefObject<EditorSearchHandle | null>;
-  onSearchSummaryChange?: (summary: SearchMatchSummary) => void;
+  findQuery?: FindQueryState;
+  findHandleRef?: MutableRefObject<EditorFindHandle | null>;
+  onFindSummaryChange?: (summary: FindMatchSummary) => void;
   onActiveHeadingChange: (headingIndex: number | null) => void;
   onScrollChange: (scrolled: boolean) => void;
   onScrollRatioChange?: (ratio: number) => void;
   onChange: (nextMarkdown: string) => void;
 }
 
-const SOURCE_CHANGE_DEBOUNCE_MS = 80; // 与排版模式保持一致的输入同步防抖延迟 (ms)
+const SOURCE_CHANGE_DEBOUNCE_MS = 80; // 与排版视图保持一致的输入同步防抖延迟 (ms)
 
-const setSearchDecorationsEffect = StateEffect.define<DecorationSet>();
+const setFindDecorationsEffect = StateEffect.define<DecorationSet>();
 
-const searchDecorationsField = StateField.define<DecorationSet>({
+const findDecorationsField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update: (value, tr) => {
     for (const effect of tr.effects) {
-      if (effect.is(setSearchDecorationsEffect)) {
+      if (effect.is(setFindDecorationsEffect)) {
         return effect.value;
       }
     }
@@ -141,9 +141,9 @@ export function SourceEditor({
   scrollToLine,
   outlineItems,
   autoFocus = false,
-  searchQuery,
-  searchHandleRef,
-  onSearchSummaryChange,
+  findQuery,
+  findHandleRef,
+  onFindSummaryChange,
   onActiveHeadingChange,
   onScrollChange,
   onScrollRatioChange,
@@ -169,22 +169,22 @@ export function SourceEditor({
   outlineItemsRef.current = outlineItems;
   const onActiveHeadingChangeRef = useRef(onActiveHeadingChange);
   onActiveHeadingChangeRef.current = onActiveHeadingChange;
-  const onSearchSummaryChangeRef = useRef(onSearchSummaryChange);
-  onSearchSummaryChangeRef.current = onSearchSummaryChange;
-  const searchQueryRef = useRef<SearchQueryState>(
-    searchQuery ?? { query: "", caseSensitive: false }
+  const onFindSummaryChangeRef = useRef(onFindSummaryChange);
+  onFindSummaryChangeRef.current = onFindSummaryChange;
+  const findQueryRef = useRef<FindQueryState>(
+    findQuery ?? { query: "", caseSensitive: false }
   );
-  searchQueryRef.current = searchQuery ?? { query: "", caseSensitive: false };
-  const searchMatchesRef = useRef<TextMatchRange[]>([]);
-  const searchActiveIndexRef = useRef<number>(-1);
+  findQueryRef.current = findQuery ?? { query: "", caseSensitive: false };
+  const findMatchesRef = useRef<TextMatchRange[]>([]);
+  const findActiveIndexRef = useRef<number>(-1);
 
-  const syncSearchMatches = (
+  const syncFindMatches = (
     view: EditorView,
     options: { preferCursor?: boolean; nextActiveIndex?: number; scrollIntoView?: boolean } = {}
   ) => {
-    const { query, caseSensitive } = searchQueryRef.current;
+    const { query, caseSensitive } = findQueryRef.current;
     const matches = findStringRanges(view.state.doc.toString(), query, caseSensitive);
-    searchMatchesRef.current = matches;
+    findMatchesRef.current = matches;
 
     let activeIndex = -1;
     if (matches.length > 0) {
@@ -195,12 +195,12 @@ export function SourceEditor({
         const forward = matches.findIndex((item) => item.from >= cursor);
         activeIndex = forward >= 0 ? forward : 0;
       } else {
-        const prev = searchActiveIndexRef.current >= 0 ? searchActiveIndexRef.current : 0;
+        const prev = findActiveIndexRef.current >= 0 ? findActiveIndexRef.current : 0;
         activeIndex = Math.min(prev, matches.length - 1);
       }
     }
-    searchActiveIndexRef.current = activeIndex;
-    onSearchSummaryChangeRef.current?.({ total: matches.length, activeIndex });
+    findActiveIndexRef.current = activeIndex;
+    onFindSummaryChangeRef.current?.({ total: matches.length, activeIndex });
 
     const decos =
       matches.length === 0
@@ -210,8 +210,8 @@ export function SourceEditor({
               Decoration.mark({
                 class:
                   idx === activeIndex
-                    ? "arolia-search-match arolia-search-match-active"
-                    : "arolia-search-match",
+                    ? "arolia-find-match arolia-find-match-active"
+                    : "arolia-find-match",
               }).range(match.from, match.to)
             )
           );
@@ -219,7 +219,7 @@ export function SourceEditor({
     const activeMatch = activeIndex >= 0 ? matches[activeIndex] : undefined;
     view.dispatch({
       effects: [
-        setSearchDecorationsEffect.of(decos),
+        setFindDecorationsEffect.of(decos),
         ...(options.scrollIntoView && activeMatch
           ? [EditorView.scrollIntoView(activeMatch.from, { y: "center" })]
           : []),
@@ -246,16 +246,16 @@ export function SourceEditor({
         drawSelection(),
         highlightActiveLine(),
         EditorView.lineWrapping,
-        searchDecorationsField,
+        findDecorationsField,
         markdown({ base: markdownLanguage, codeLanguages: languages }),
         syntaxHighlighting(aroliaHighlight),
         aroliaTheme,
         keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged && searchQueryRef.current.query) {
+          if (update.docChanged && findQueryRef.current.query) {
             window.queueMicrotask(() => {
               if (viewRef.current === update.view) {
-                syncSearchMatches(update.view);
+                syncFindMatches(update.view);
               }
             });
           }
@@ -280,7 +280,7 @@ export function SourceEditor({
     if (autoFocus && !readOnly) {
       view.focus();
     }
-    syncSearchMatches(view, { preferCursor: true, scrollIntoView: false });
+    syncFindMatches(view, { preferCursor: true, scrollIntoView: false });
 
     const handleScroll = () => {
       if (!isActiveRef.current) {
@@ -342,8 +342,8 @@ export function SourceEditor({
         onChangeRef.current(view.state.doc.toString());
       }
       view.scrollDOM.removeEventListener("scroll", handleScroll);
-      if (searchHandleRef) {
-        searchHandleRef.current = null;
+      if (findHandleRef) {
+        findHandleRef.current = null;
       }
       view.destroy();
       viewRef.current = null;
@@ -406,32 +406,32 @@ export function SourceEditor({
     if (!view) {
       return;
     }
-    syncSearchMatches(view, { preferCursor: true, scrollIntoView: true });
-    // syncSearchMatches 通过 ref 读取最新状态，仅在查询条件变化时触发跳转
+    syncFindMatches(view, { preferCursor: true, scrollIntoView: true });
+    // syncFindMatches 通过 ref 读取最新状态，仅在查询条件变化时触发跳转
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchQuery?.query, searchQuery?.caseSensitive]);
+  }, [findQuery?.query, findQuery?.caseSensitive]);
 
   // 暴露上一个 / 下一个 / 单处替换 / 全部替换句柄
   useEffect(() => {
-    if (!searchHandleRef) {
+    if (!findHandleRef) {
       return;
     }
     const stepMatch = (delta: number) => {
       const view = viewRef.current;
-      if (!view || searchMatchesRef.current.length === 0) {
+      if (!view || findMatchesRef.current.length === 0) {
         return;
       }
-      const base = searchActiveIndexRef.current >= 0 ? searchActiveIndexRef.current : 0;
-      syncSearchMatches(view, { nextActiveIndex: base + delta, scrollIntoView: true });
+      const base = findActiveIndexRef.current >= 0 ? findActiveIndexRef.current : 0;
+      syncFindMatches(view, { nextActiveIndex: base + delta, scrollIntoView: true });
     };
 
-    const handle: EditorSearchHandle = {
+    const handle: EditorFindHandle = {
       findNext: () => stepMatch(1),
       findPrev: () => stepMatch(-1),
       replaceCurrent: (replacement: string) => {
         const view = viewRef.current;
-        const matches = searchMatchesRef.current;
-        const activeIdx = searchActiveIndexRef.current;
+        const matches = findMatchesRef.current;
+        const activeIdx = findActiveIndexRef.current;
         if (!view || readOnlyRef.current || matches.length === 0 || activeIdx < 0) {
           return;
         }
@@ -442,11 +442,11 @@ export function SourceEditor({
         view.dispatch({
           changes: { from: match.from, to: match.to, insert: replacement },
         });
-        syncSearchMatches(view, { nextActiveIndex: activeIdx, scrollIntoView: true });
+        syncFindMatches(view, { nextActiveIndex: activeIdx, scrollIntoView: true });
       },
       replaceAll: (replacement: string) => {
         const view = viewRef.current;
-        const matches = searchMatchesRef.current;
+        const matches = findMatchesRef.current;
         if (!view || readOnlyRef.current || matches.length === 0) {
           return;
         }
@@ -457,7 +457,7 @@ export function SourceEditor({
             insert: replacement,
           })),
         });
-        syncSearchMatches(view);
+        syncFindMatches(view);
       },
       getSelectedText: () => {
         const view = viewRef.current;
@@ -471,13 +471,13 @@ export function SourceEditor({
         viewRef.current?.focus();
       },
     };
-    searchHandleRef.current = handle;
+    findHandleRef.current = handle;
     return () => {
-      if (searchHandleRef.current === handle) {
-        searchHandleRef.current = null;
+      if (findHandleRef.current === handle) {
+        findHandleRef.current = null;
       }
     };
-  }, [searchHandleRef]);
+  }, [findHandleRef]);
 
   // 响应大纲点击跳转
   useEffect(() => {

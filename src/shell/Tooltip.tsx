@@ -14,7 +14,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-/// 全应用统一的悬停提示显示延迟 (ms)，避免鼠标快速掠过时闪烁。
+/** 全应用统一的悬停提示显示延迟 (ms)，避免鼠标快速掠过时闪烁。 */
 export const TOOLTIP_SHOW_DELAY_MS = 500;
 const EDGE_PADDING_PX = 10;
 const TRIGGER_GAP_PX = 7;
@@ -34,7 +34,7 @@ interface PositionedTooltip {
   place: TooltipSide;
 }
 
-/// 根据触发区域或鼠标选框计算不越界的气泡初始锚点。
+/** 根据触发区域或鼠标选框计算不越界的气泡初始锚点。 */
 export function computeTooltipAnchor(
   anchorRect: DOMRect,
   preferredSide: TooltipSide
@@ -56,7 +56,7 @@ export function computeTooltipAnchor(
   };
 }
 
-/// 供 Portal 浮层共用：自动按视口左右宽度钳制横坐标，防止靠近边缘时被裁切。
+/** 供 Portal 浮层共用：自动按视口左右宽度钳制横坐标，防止靠近边缘时被裁切。 */
 export function TooltipBubble({
   text,
   centerX,

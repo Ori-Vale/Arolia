@@ -15,7 +15,7 @@ import {
   rootCtx,
 } from "@milkdown/core";
 import { commonmark, remarkPreserveEmptyLinePlugin } from "@milkdown/preset-commonmark";
-import { gfm } from "@milkdown/preset-gfm";
+import { gfm, taskCheckboxPlugin } from "@milkdown/preset-gfm";
 import { history } from "@milkdown/plugin-history";
 import { listener, listenerConfigCtx, listenerCtx } from "@milkdown/plugin-listener";
 import { clipboard } from "@milkdown/plugin-clipboard";
@@ -29,6 +29,7 @@ import DOMPurify from "dompurify";
 import {
   MARKDOWN_FILE_PATTERN,
   resolveRelativePath,
+  revealRelativeFile,
   toLocalAssetUrl,
 } from "../bridge/files";
 import type { LinkOpenMode } from "../bridge/settings";
@@ -42,9 +43,9 @@ import {
 } from "../shell/Tooltip";
 import {
   findStringRanges,
-  type EditorSearchHandle,
-  type SearchMatchSummary,
-  type SearchQueryState,
+  type EditorFindHandle,
+  type FindMatchSummary,
+  type FindQueryState,
   type TextMatchRange,
 } from "./findReplace";
 import {
@@ -65,9 +66,9 @@ export interface TypesetEditorProps {
   /** 当前文档的磁盘路径；草稿为 null，用于解析相对图片与相对链接 */
   documentPath: string | null;
   messages: Messages;
-  searchQuery?: SearchQueryState;
-  searchHandleRef?: MutableRefObject<EditorSearchHandle | null>;
-  onSearchSummaryChange?: (summary: SearchMatchSummary) => void;
+  findQuery?: FindQueryState;
+  findHandleRef?: MutableRefObject<EditorFindHandle | null>;
+  onFindSummaryChange?: (summary: FindMatchSummary) => void;
   onActiveHeadingChange: (headingIndex: number | null) => void;
   onOpenLocalPath: (absolutePath: string) => void;
   onScrollChange: (scrolled: boolean) => void;
@@ -75,7 +76,7 @@ export interface TypesetEditorProps {
   onChange: (nextMarkdown: string) => void;
 }
 
-/// 链接与相对资源解析所需的运行时上下文（通过 ref 读取，始终指向最新值）。
+/** 链接与相对资源解析所需的运行时上下文（通过 ref 读取，始终指向最新值）。 */
 interface LinkContext {
   documentPath: string | null;
   linkOpenMode: LinkOpenMode;
@@ -94,7 +95,7 @@ interface EditorTooltipState {
 const LISTENER_DEBOUNCE_MS = 80; // 控制编辑到字数统计/大纲同步的节流延迟 (ms)
 
 // 从标准 preset 中剔除空行占位插件，使 `preservesEmptyLine(ctx)` 返回 false，
-// 从而让排版模式下的空段落按纯 Markdown 空行导出，不再向源码写入 `<br />` HTML 标签。
+// 从而让排版视图下的空段落按纯 Markdown 空行导出，不再向源码写入 `<br />` HTML 标签。
 const cleanCommonmark = commonmark.filter(
   (plugin) =>
     plugin !== remarkPreserveEmptyLinePlugin.plugin &&
@@ -181,10 +182,12 @@ function formatCodeLanguage(raw: unknown, fallback: string): string {
   return LANGUAGE_DISPLAY_NAMES[trimmed.toLowerCase()] ?? trimmed;
 }
 
-/// 为 ProseMirror 的 `code_block` 节点构建带常驻顶栏的自定义视图。
-///
-/// 顶栏设为 `contentEditable="false"`，并通过 `stopEvent` 与 `ignoreMutation` 与编辑区隔离，
-/// 保证点击换行或复制按钮时既能稳定响应，又不会触发文档脏状态或破坏光标选区。
+/**
+ * 为 ProseMirror 的 `code_block` 节点构建带常驻顶栏的自定义视图。
+ *
+ * 顶栏设为 `contentEditable="false"`，并通过 `stopEvent` 与 `ignoreMutation` 与编辑区隔离，
+ * 保证点击换行或复制按钮时既能稳定响应，又不会触发文档脏状态或破坏光标选区。
+ */
 function createCodeBlockNodeView(getMessages: () => Messages): NodeViewConstructor {
   return (initialNode) => {
     let currentNode = initialNode;
@@ -333,14 +336,14 @@ const INLINE_OR_REMOTE_SRC_PATTERN = /^(https?:|data:|blob:)/i;
 const BLOCKED_LOCAL_PROTOCOL_PATTERN = /^(asset:|tauri:|file:|http:\/\/asset\.localhost)/i;
 const SAFE_IMAGE_EXT_PATTERN = /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i;
 
-/// 提取 Markdown 自身标题 DOM，跳过内嵌 HTML 片段中的标题，保证与源码大纲序号严格一一对应。
+/** 提取 Markdown 自身标题 DOM，跳过内嵌 HTML 片段中的标题，保证与源码大纲序号严格一一对应。 */
 function queryMarkdownHeadings(host: HTMLElement): HTMLElement[] {
   return Array.from(host.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")).filter(
     (heading) => !heading.closest(".arolia-html-node")
   );
 }
 
-/// 按链接类型分派：外链交给系统浏览器，相对的 Markdown 文件在新标签打开，其余忽略。
+/** 按链接类型分派：外链交给系统浏览器，相对 Markdown 文档在新标签打开，其他相对本地文件在文件管理器中定位。 */
 async function openLink(href: string, context: LinkContext): Promise<void> {
   const target = href.trim();
   if (!target || target.startsWith("#")) {
@@ -354,16 +357,22 @@ async function openLink(href: string, context: LinkContext): Promise<void> {
     if (!context.documentPath) {
       return;
     }
-    const absolute = await resolveRelativePath(context.documentPath, target);
-    if (absolute && MARKDOWN_FILE_PATTERN.test(absolute)) {
-      context.onOpenLocalPath(absolute);
+    const cleanTarget = target.split("#")[0].split("?")[0].trim();
+    if (MARKDOWN_FILE_PATTERN.test(cleanTarget)) {
+      const absolute = await resolveRelativePath(context.documentPath, target);
+      if (absolute && MARKDOWN_FILE_PATTERN.test(absolute)) {
+        context.onOpenLocalPath(absolute);
+      }
+      return;
     }
+    // 非 Markdown 相对链接（如 ./LICENSE）仅在系统文件管理器中高亮选中，不赋予读写或图片显示权限
+    await revealRelativeFile(context.documentPath, target);
   } catch (err) {
     console.error("Failed to open link:", err);
   }
 }
 
-/// 把相对路径图片解析成本地资源 URL；远程图片与安全内嵌数据原样使用，禁止绕过解析直接读取任意本地路径。
+/** 把相对路径图片解析成本地资源 URL；远程图片与安全内嵌数据原样使用，禁止绕过解析直接读取任意本地路径。 */
 async function applyImageSource(
   img: HTMLImageElement,
   src: string,
@@ -401,8 +410,10 @@ async function applyImageSource(
   }
 }
 
-/// 内嵌 HTML 的 NodeView：经 DOMPurify 过滤后渲染（居中 Logo、徽章、折叠块等），
-/// 禁用脚本、表单与全局样式注入；内部链接点击直接走系统浏览器。
+/**
+ * 内嵌 HTML 的 NodeView：经 DOMPurify 过滤后渲染（居中 Logo、徽章、折叠块等），
+ * 禁用脚本、表单与全局样式注入；内部链接与正文统一遵守「打开链接」偏好并拦截中键防止跳走。
+ */
 function createHtmlNodeView(getContext: () => LinkContext): NodeViewConstructor {
   const BLOCK_TAG_PATTERN = /<(p|div|h[1-6]|table|details|ul|ol|blockquote|hr|center|figure)\b/i;
 
@@ -444,14 +455,27 @@ function createHtmlNodeView(getContext: () => LinkContext): NodeViewConstructor 
     };
     render();
 
-    dom.addEventListener("click", (event) => {
+    const handleHtmlLinkActivate = (event: globalThis.MouseEvent) => {
       const anchor = (event.target as HTMLElement | null)?.closest("a[href]");
       if (!anchor) {
         return;
       }
+      // 始终阻止 WebView 原生跳转，避免左键或中键直接把编辑器界面跳走
       event.preventDefault();
       event.stopPropagation();
-      void openLink(anchor.getAttribute("href") ?? "", getContext());
+      const ctx = getContext();
+      const shouldOpen =
+        ctx.readOnly || ctx.linkOpenMode === "click" || event.metaKey || event.ctrlKey;
+      if (shouldOpen) {
+        void openLink(anchor.getAttribute("href") ?? "", ctx);
+      }
+    };
+
+    dom.addEventListener("click", handleHtmlLinkActivate);
+    dom.addEventListener("auxclick", (event) => {
+      if (event.button === 1) {
+        handleHtmlLinkActivate(event);
+      }
     });
 
     return {
@@ -474,7 +498,7 @@ function createHtmlNodeView(getContext: () => LinkContext): NodeViewConstructor 
   };
 }
 
-/// Markdown 图片语法 `![alt](src)` 的 NodeView：相对路径以当前文档所在目录为基准显示本地图片。
+/** Markdown 图片语法 `![alt](src)` 的 NodeView：相对路径以当前文档所在目录为基准显示本地图片。 */
 function createImageNodeView(getContext: () => LinkContext): NodeViewConstructor {
   return (initialNode) => {
     let currentNode = initialNode;
@@ -530,7 +554,7 @@ function cellWeight(textContent: string, childCount: number): number {
   return weight;
 }
 
-/// 为“短内容列”打上 `arolia-col-short` 类，让它们一行排完；长文案列照常自适应折行。
+/** 为“短内容列”打上 `arolia-col-short` 类，让它们一行排完；长文案列照常自适应折行。 */
 function createShortColumnPlugin(): Plugin {
   return new Plugin({
     props: {
@@ -587,7 +611,7 @@ interface CaretRefs {
   setComposing: (value: boolean) => void;
 }
 
-/// 隐藏系统光标，按选区坐标绘制一条细、恒高、稍离字的光标；输入法拼字期间交还系统处理。
+/** 隐藏系统光标，按选区坐标绘制一条细、恒高、稍离字的光标；输入法拼字期间交还系统处理。 */
 function createCaretPlugin(refs: CaretRefs): Plugin {
   let lastKey = "";
 
@@ -695,18 +719,18 @@ function scrollProseMatchIntoView(view: EditorView, match: TextMatchRange) {
   }
 }
 
-interface TypesetSearchPluginState {
+interface TypesetFindPluginState {
   query: string;
   caseSensitive: boolean;
   matches: TextMatchRange[];
   activeIndex: number;
 }
 
-type TypesetSearchMeta =
+type TypesetFindMeta =
   | { type: "setQuery"; query: string; caseSensitive: boolean; cursorPos: number }
   | { type: "setActiveIndex"; activeIndex: number };
 
-const searchHighlightPluginKey = new PluginKey<TypesetSearchPluginState>("arolia-search-highlight");
+const findHighlightPluginKey = new PluginKey<TypesetFindPluginState>("arolia-find-highlight");
 
 function collectDocMatches(
   doc: ProseMirrorNode,
@@ -759,12 +783,12 @@ function collectDocMatches(
   return results;
 }
 
-function createSearchHighlightPlugin(
-  onSummaryChangeRef: MutableRefObject<((summary: SearchMatchSummary) => void) | undefined>
+function createFindHighlightPlugin(
+  onSummaryChangeRef: MutableRefObject<((summary: FindMatchSummary) => void) | undefined>
 ) {
   let prevTotal = -1;
   let prevActive = -2;
-  const emitSummary = (state: TypesetSearchPluginState) => {
+  const emitSummary = (state: TypesetFindPluginState) => {
     if (state.matches.length !== prevTotal || state.activeIndex !== prevActive) {
       prevTotal = state.matches.length;
       prevActive = state.activeIndex;
@@ -775,8 +799,8 @@ function createSearchHighlightPlugin(
     }
   };
 
-  return new Plugin<TypesetSearchPluginState>({
-    key: searchHighlightPluginKey,
+  return new Plugin<TypesetFindPluginState>({
+    key: findHighlightPluginKey,
     state: {
       init: () => ({
         query: "",
@@ -785,7 +809,7 @@ function createSearchHighlightPlugin(
         activeIndex: -1,
       }),
       apply: (tr, prev, _oldState, newState) => {
-        const meta = tr.getMeta(searchHighlightPluginKey) as TypesetSearchMeta | undefined;
+        const meta = tr.getMeta(findHighlightPluginKey) as TypesetFindMeta | undefined;
         let nextState = prev;
 
         if (meta?.type === "setQuery") {
@@ -831,7 +855,7 @@ function createSearchHighlightPlugin(
     },
     props: {
       decorations: (state) => {
-        const pluginState = searchHighlightPluginKey.getState(state);
+        const pluginState = findHighlightPluginKey.getState(state);
         if (!pluginState || pluginState.matches.length === 0) {
           return DecorationSet.empty;
         }
@@ -839,8 +863,8 @@ function createSearchHighlightPlugin(
           Decoration.inline(match.from, match.to, {
             class:
               idx === pluginState.activeIndex
-                ? "arolia-search-match arolia-search-match-active"
-                : "arolia-search-match",
+                ? "arolia-find-match arolia-find-match-active"
+                : "arolia-find-match",
           })
         );
         return DecorationSet.create(state.doc, decorations);
@@ -860,15 +884,18 @@ export function TypesetEditor({
   linkOpenMode,
   documentPath,
   messages,
-  searchQuery,
-  searchHandleRef,
-  onSearchSummaryChange,
+  findQuery,
+  findHandleRef,
+  onFindSummaryChange,
   onActiveHeadingChange,
   onOpenLocalPath,
   onScrollChange,
   onScrollRatioChange,
   onChange,
 }: TypesetEditorProps) {
+  // ---------------------------------------------------------------------------------------------
+  // 引用、Frontmatter 状态与回调同步
+  // ---------------------------------------------------------------------------------------------
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -916,12 +943,12 @@ export function TypesetEditor({
   onScrollRatioChangeRef.current = onScrollRatioChange;
   const onActiveHeadingChangeRef = useRef(onActiveHeadingChange);
   onActiveHeadingChangeRef.current = onActiveHeadingChange;
-  const onSearchSummaryChangeRef = useRef(onSearchSummaryChange);
-  onSearchSummaryChangeRef.current = onSearchSummaryChange;
-  const searchQueryRef = useRef<SearchQueryState>(
-    searchQuery ?? { query: "", caseSensitive: false }
+  const onFindSummaryChangeRef = useRef(onFindSummaryChange);
+  onFindSummaryChangeRef.current = onFindSummaryChange;
+  const findQueryRef = useRef<FindQueryState>(
+    findQuery ?? { query: "", caseSensitive: false }
   );
-  searchQueryRef.current = searchQuery ?? { query: "", caseSensitive: false };
+  findQueryRef.current = findQuery ?? { query: "", caseSensitive: false };
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const linkContextRef = useRef<LinkContext>({
@@ -932,6 +959,9 @@ export function TypesetEditor({
   });
   linkContextRef.current = { documentPath, linkOpenMode, readOnly, onOpenLocalPath };
 
+  // ---------------------------------------------------------------------------------------------
+  // Milkdown 编辑器实例初始化与销毁
+  // ---------------------------------------------------------------------------------------------
   useEffect(() => {
     const host = hostRef.current;
     if (!host) {
@@ -990,7 +1020,7 @@ export function TypesetEditor({
             },
           }),
           createShortColumnPlugin(),
-          createSearchHighlightPlugin(onSearchSummaryChangeRef),
+          createFindHighlightPlugin(onFindSummaryChangeRef),
           createCaretPlugin({
             caret: () => caretRef.current,
             stage: () => stageRef.current,
@@ -1016,6 +1046,7 @@ export function TypesetEditor({
       })
       .use(cleanCommonmark)
       .use(gfm)
+      .use(taskCheckboxPlugin)
       .use(history)
       .use(listener)
       .use(clipboard)
@@ -1034,17 +1065,17 @@ export function TypesetEditor({
           if (autoFocus && !readOnlyRef.current) {
             view.focus();
           }
-          const initialSearch = searchQueryRef.current;
-          if (initialSearch.query) {
-            const tr = view.state.tr.setMeta(searchHighlightPluginKey, {
+          const initialFind = findQueryRef.current;
+          if (initialFind.query) {
+            const tr = view.state.tr.setMeta(findHighlightPluginKey, {
               type: "setQuery",
-              query: initialSearch.query,
-              caseSensitive: initialSearch.caseSensitive,
+              query: initialFind.query,
+              caseSensitive: initialFind.caseSensitive,
               cursorPos: view.state.selection.from,
-            } satisfies TypesetSearchMeta);
+            } satisfies TypesetFindMeta);
             view.dispatch(tr);
           } else {
-            onSearchSummaryChangeRef.current?.({ total: 0, activeIndex: -1 });
+            onFindSummaryChangeRef.current?.({ total: 0, activeIndex: -1 });
           }
         });
         if (initialScrollRatio > 0 && isActiveRef.current) {
@@ -1075,8 +1106,8 @@ export function TypesetEditor({
       if (restoreRafId !== 0) {
         window.cancelAnimationFrame(restoreRafId);
       }
-      if (searchHandleRef) {
-        searchHandleRef.current = null;
+      if (findHandleRef) {
+        findHandleRef.current = null;
       }
       editorRef.current = null;
       if (tooltipTimerRef.current !== null) {
@@ -1098,6 +1129,9 @@ export function TypesetEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ---------------------------------------------------------------------------------------------
+  // 滚动位置、大纲高亮与多标签保活切换
+  // ---------------------------------------------------------------------------------------------
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) {
@@ -1205,14 +1239,14 @@ export function TypesetEditor({
       }
       syncScrollRef.current?.();
       const editor = editorRef.current;
-      const query = searchQueryRef.current.query;
+      const query = findQueryRef.current.query;
       if (editor && query) {
         try {
           editor.action((ctx) => {
             const view = ctx.get(editorViewCtx);
-            const pluginState = searchHighlightPluginKey.getState(view.state);
+            const pluginState = findHighlightPluginKey.getState(view.state);
             if (pluginState) {
-              onSearchSummaryChangeRef.current?.({
+              onFindSummaryChangeRef.current?.({
                 total: pluginState.matches.length,
                 activeIndex: pluginState.activeIndex,
               });
@@ -1228,6 +1262,7 @@ export function TypesetEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive]);
 
+  // 响应大纲点击跳转
   useEffect(() => {
     const host = hostRef.current;
     if (!host || !scrollToHeading) {
@@ -1241,24 +1276,27 @@ export function TypesetEditor({
     }
   }, [scrollToHeading]);
 
+  // ---------------------------------------------------------------------------------------------
+  // 跨模式查找高亮与外部操作句柄
+  // ---------------------------------------------------------------------------------------------
   useEffect(() => {
     const editor = editorRef.current;
     if (!editor) {
       return;
     }
-    const query = searchQuery?.query ?? "";
-    const caseSensitive = Boolean(searchQuery?.caseSensitive);
+    const query = findQuery?.query ?? "";
+    const caseSensitive = Boolean(findQuery?.caseSensitive);
     try {
       editor.action((ctx) => {
         const view = ctx.get(editorViewCtx);
-        const tr = view.state.tr.setMeta(searchHighlightPluginKey, {
+        const tr = view.state.tr.setMeta(findHighlightPluginKey, {
           type: "setQuery",
           query,
           caseSensitive,
           cursorPos: view.state.selection.from,
-        } satisfies TypesetSearchMeta);
+        } satisfies TypesetFindMeta);
         view.dispatch(tr);
-        const pluginState = searchHighlightPluginKey.getState(view.state);
+        const pluginState = findHighlightPluginKey.getState(view.state);
         if (pluginState && pluginState.activeIndex >= 0) {
           const activeMatch = pluginState.matches[pluginState.activeIndex];
           if (activeMatch) {
@@ -1269,10 +1307,10 @@ export function TypesetEditor({
     } catch {
       // 编辑器尚在挂载或已卸载时跳过
     }
-  }, [searchQuery?.query, searchQuery?.caseSensitive]);
+  }, [findQuery?.query, findQuery?.caseSensitive]);
 
   useEffect(() => {
-    if (!searchHandleRef) {
+    if (!findHandleRef) {
       return;
     }
     const stepMatch = (delta: number) => {
@@ -1282,7 +1320,7 @@ export function TypesetEditor({
       }
       editor.action((ctx) => {
         const view = ctx.get(editorViewCtx);
-        const current = searchHighlightPluginKey.getState(view.state);
+        const current = findHighlightPluginKey.getState(view.state);
         if (!current || current.matches.length === 0) {
           return;
         }
@@ -1290,10 +1328,10 @@ export function TypesetEditor({
         const base = current.activeIndex >= 0 ? current.activeIndex : 0;
         const nextIndex = (((base + delta) % total) + total) % total;
         view.dispatch(
-          view.state.tr.setMeta(searchHighlightPluginKey, {
+          view.state.tr.setMeta(findHighlightPluginKey, {
             type: "setActiveIndex",
             activeIndex: nextIndex,
-          } satisfies TypesetSearchMeta)
+          } satisfies TypesetFindMeta)
         );
         const match = current.matches[nextIndex];
         if (match) {
@@ -1302,7 +1340,7 @@ export function TypesetEditor({
       });
     };
 
-    const handle: EditorSearchHandle = {
+    const handle: EditorFindHandle = {
       findNext: () => stepMatch(1),
       findPrev: () => stepMatch(-1),
       replaceCurrent: (replacement: string) => {
@@ -1312,7 +1350,7 @@ export function TypesetEditor({
         }
         editor.action((ctx) => {
           const view = ctx.get(editorViewCtx);
-          const current = searchHighlightPluginKey.getState(view.state);
+          const current = findHighlightPluginKey.getState(view.state);
           if (!current || current.matches.length === 0 || current.activeIndex < 0) {
             return;
           }
@@ -1322,7 +1360,7 @@ export function TypesetEditor({
           }
           const tr = view.state.tr.insertText(replacement, match.from, match.to);
           view.dispatch(tr);
-          const updated = searchHighlightPluginKey.getState(view.state);
+          const updated = findHighlightPluginKey.getState(view.state);
           if (updated && updated.activeIndex >= 0) {
             const nextMatch = updated.matches[updated.activeIndex];
             if (nextMatch) {
@@ -1338,7 +1376,7 @@ export function TypesetEditor({
         }
         editor.action((ctx) => {
           const view = ctx.get(editorViewCtx);
-          const current = searchHighlightPluginKey.getState(view.state);
+          const current = findHighlightPluginKey.getState(view.state);
           if (!current || current.matches.length === 0) {
             return;
           }
@@ -1384,13 +1422,13 @@ export function TypesetEditor({
         }
       },
     };
-    searchHandleRef.current = handle;
+    findHandleRef.current = handle;
     return () => {
-      if (searchHandleRef.current === handle) {
-        searchHandleRef.current = null;
+      if (findHandleRef.current === handle) {
+        findHandleRef.current = null;
       }
     };
-  }, [searchHandleRef]);
+  }, [findHandleRef]);
 
   // 切换界面语言时不销毁重建编辑器，原位刷新代码块顶栏的多语言标签与提示文字
   useEffect(() => {
@@ -1417,6 +1455,9 @@ export function TypesetEditor({
     });
   }, [messages]);
 
+  // ---------------------------------------------------------------------------------------------
+  // 交互事件：画布聚焦、链接捕获、悬停提示与 Frontmatter
+  // ---------------------------------------------------------------------------------------------
   const handleViewportMouseDown = (event: MouseEvent<HTMLDivElement>) => {
     if (readOnly) {
       return;
@@ -1450,8 +1491,10 @@ export function TypesetEditor({
     setEditorTooltip(null);
   };
 
-  /// 在 macOS 上，ProseMirror 会把 `⌘ + mousedown` 视为选中整段节点，
-  /// 因此必须在 `mousedown` 捕获阶段先一步拦截 `⌘ / Ctrl + 点击` 链接并打开。
+  /**
+   * 在 macOS 上，ProseMirror 会把 `⌘ + mousedown` 视为选中整段节点，
+   * 因此必须在 `mousedown` 捕获阶段先一步拦截 `⌘ / Ctrl + 点击` 链接并打开。
+   */
   const handleHostMouseDownCapture = (event: MouseEvent<HTMLDivElement>) => {
     clearEditorTooltip();
     if (event.button !== 0 || !(event.metaKey || event.ctrlKey)) {
@@ -1492,8 +1535,10 @@ export function TypesetEditor({
     void openLink(anchor.getAttribute("href") ?? "", ctx);
   };
 
-  /// 只读检测链接与工具按钮悬停，经全应用统一的 350ms 延迟后用共享 Portal 气泡展示，
-  /// 绝不向 `.ProseMirror` 内部节点写回属性。
+  /**
+   * 只读检测链接与工具按钮悬停，经全应用统一的 500ms 延迟后用共享 Portal 气泡展示，
+   * 绝不向 `.ProseMirror` 内部节点写回属性。
+   */
   const handleHostMouseMove = (event: MouseEvent<HTMLDivElement>) => {
     const rawTarget = event.target as HTMLElement | null;
     const tooltipTarget = rawTarget?.closest?.("[data-tooltip]") as HTMLElement | null;
@@ -1507,7 +1552,7 @@ export function TypesetEditor({
       targetEl = tooltipTarget;
       text = tooltipTarget.dataset.tooltip ?? "";
       preferredSide = "top";
-    } else if (anchor && !anchor.closest(".arolia-html-node")) {
+    } else if (anchor) {
       targetEl = anchor;
       text =
         readOnly || linkOpenMode === "click"

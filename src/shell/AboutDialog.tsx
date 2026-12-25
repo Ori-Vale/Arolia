@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { X } from "lucide-react";
+// 复用 Tauri 打包资产中已裁好圆角的 256×256 图标，避免在仓库内重复维护两份相同图标文件
 import appIconUrl from "../../src-tauri/icons/128x128@2x.png";
 import { isTauriRuntime } from "../bridge/platform";
 import type { Messages } from "../localization/composer";
@@ -20,7 +21,7 @@ export interface AboutDialogProps {
 }
 
 export function AboutDialog({ open, resolvedMotion, messages, onClose }: AboutDialogProps) {
-  const [version, setVersion] = useState("0.1.0");
+  const [version, setVersion] = useState(__APP_VERSION__);
   const { mounted, closing } = useAnimatedPresence(
     open,
     getMotionDurationMs(resolvedMotion, "panel")

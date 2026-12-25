@@ -4,7 +4,12 @@
 // 职责：提供 English 的界面文案表与欢迎引导短文，是该语言全部用户可见内容的唯一来源。
 // 边界：纯文案数据，不做语言解析，也不包含任何界面或业务逻辑。
 
+import { MARKDOWN_EXTENSIONS } from "../bridge/files";
 import type { Messages } from "./composer";
+
+const SUPPORTED_EXTENSIONS_EN = `${MARKDOWN_EXTENSIONS.slice(0, -1)
+  .map((ext) => `.${ext}`)
+  .join(", ")}, and .${MARKDOWN_EXTENSIONS[MARKDOWN_EXTENSIONS.length - 1]}`;
 
 export const enMessages: Messages = {
   untitledTab: "Untitled.md",
@@ -23,8 +28,10 @@ export const enMessages: Messages = {
   windowMaximizeTooltip: "Maximize",
   windowRestoreTooltip: "Restore",
   windowCloseTooltip: "Close",
+  windowControlsAriaLabel: "Window controls",
+  statusBarAriaLabel: "Document status bar",
   appMenuTooltip: "Menu",
-  menuNewTab: "New Tab",
+  menuNewTab: "New Document",
   menuOpenFile: "Open…",
   menuSave: "Save",
   menuSaveAs: "Save As…",
@@ -47,20 +54,20 @@ export const enMessages: Messages = {
   unsavedCancelBtn: "Cancel",
   readErrorPrefix: "Failed to open file: ",
   saveErrorPrefix: "Failed to save file: ",
-  errorUnsupportedFile: "Only .md, .markdown, .mdown, .mkd, and .mkdn files are supported.",
+  errorUnsupportedFile: `Only ${SUPPORTED_EXTENSIONS_EN} files are supported.`,
   errorFileNotFound: "The file no longer exists or was moved.",
   errorPermissionDenied: "Permission denied.",
   errorUnopenedFile: "Please open this file via the Open menu or by dragging it into the window.",
   savedToast: "Saved",
   copyPathTooltip: "Copy file path",
   copiedPathToast: "Path copied",
-  revealInFinderTooltip: "Reveal in Finder",
+  revealInFileManagerTooltip: "Reveal in Finder",
   wordCountLabel: (count) =>
     count === 1 ? "1 word" : `${count.toLocaleString()} words`,
   wordCountDetailTooltip: (cjk, latin) =>
     `${cjk.toLocaleString()} CJK · ${latin.toLocaleString()} words`,
-  dropOverlayHint: "Drop to open Markdown file",
-  settingsGroupAppearance: "General",
+  dropOverlayHint: "Drop here to open",
+  settingsGroupGeneral: "General",
   settingsGroupTypography: "Typography",
   settingsGroupBottomBar: "Bottom Bar",
   settingThemeLabel: "Appearance",
@@ -91,7 +98,7 @@ export const enMessages: Messages = {
   autoSaveDelay3s: "3s",
   autoSaveDelay5s: "5s",
   settingAutoSaveOnBlurLabel: "When switching tabs or windows",
-  settingLineNumbersLabel: "Show line numbers in Source mode",
+  settingLineNumbersLabel: "Show line numbers in Source view",
   settingFontFamilyLabel: "Body Font",
   fontFamilySans: "Sans",
   fontFamilySerif: "Serif",
@@ -109,7 +116,7 @@ export const enMessages: Messages = {
   resetTypographyBtn: "Reset",
   settingPathBarLabel: "Path Bar",
   settingCopyPathLabel: "Copy Path",
-  settingRevealInFinderLabel: "Reveal in Finder",
+  settingRevealInFileManagerLabel: "Reveal in Finder",
   settingWordCountLabel: "Word Count",
   copyCode: "Copy",
   copiedCode: "Copied",
@@ -117,12 +124,11 @@ export const enMessages: Messages = {
   toggleWrapTooltip: "Word Wrap",
   decreaseTooltip: "Decrease",
   increaseTooltip: "Increase",
-  editorPlaceholder: "Start writing, or type Markdown…",
+  editorPlaceholder: "Start writing…",
   externalModifiedNotice: "This file was modified by another app while this tab has unsaved edits",
   externalDeletedNotice: "The original file was deleted or moved; you can still save the current content",
   externalViewDiffBtn: "View Changes",
   externalReloadBtn: "Reload Original",
-  externalKeepCurrentBtn: "Dismiss",
   externalSaveRestoreBtn: "Save Again",
   externalDismissBtn: "Dismiss",
   conflictDiffTitle: (fileName) => `"${fileName}" was modified by another app`,
@@ -145,14 +151,13 @@ export const enMessages: Messages = {
   replaceAllTooltip: "Replace all (⌘↩)",
 };
 
-/// English 欢迎引导短文，供初始欢迎标签阅读与试写。
+/** English 欢迎引导短文，供初始欢迎标签阅读与试写。 */
 export const enWelcome = `# Welcome to Arolia
 
-Click anywhere to read and edit directly in **Typeset** mode, or press \`⌘/\` to switch between Typeset and Source editing.
+Read and edit local Markdown documents with ease. Typeset (formatted view) is great for reading and direct edits, while Source view is for editing raw Markdown.
 
-- Press \`⌘O\` or drag a \`.md\` file into the window to open it
-- Press \`⌘S\` to save changes
-- Press \`⌘\\\` to toggle the outline popover
-- Press \`⌥⌘P\` to toggle the bottom path bar
-- \`⌘ + Click\` a link to open webpages or local documents, or switch to single click in Settings
+- \`⌘O\` Open a document, or drag a file into the window
+- \`⌘/\` Switch between Typeset and Source view
+- \`⌘S\` Save; choose a filename and location on first save
+- \`⌘\\\` Open or close the outline
 `;

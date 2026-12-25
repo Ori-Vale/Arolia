@@ -13,6 +13,10 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, State};
 
+// -----------------------------------------------------------------------------------------------
+// 路径、上限常量与数据模型
+// -----------------------------------------------------------------------------------------------
+
 static CONFIG_WRITE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// 配置文件与运行状态文件名及各平台的标准目录名（沿用 Ori Vale 跨项目约定：macOS/Windows 首字母大写，Linux 全小写）。
@@ -24,8 +28,9 @@ const CONFIG_DIR_NAME: &str = "com.orivale.Arolia";
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 const CONFIG_DIR_NAME: &str = "com.orivale.arolia";
 
-/// 最近打开文件列表与阅读进度记录的保留上限。
+/// 最近打开文件列表、会话恢复标签与阅读进度记录的保留上限。
 pub const MAX_RECENT_FILES: usize = 10;
+pub const MAX_LAST_OPEN_FILES: usize = 50;
 pub const MAX_READING_POSITIONS: usize = 50;
 
 /// 窗口尺寸与位置（逻辑像素）。
@@ -113,7 +118,7 @@ impl Default for TypographySettings {
 pub struct BottomBarSettings {
     pub show_path_bar: bool,
     pub show_copy_path: bool,
-    pub show_reveal_in_finder: bool,
+    pub show_reveal_in_file_manager: bool,
     pub show_word_count: bool,
 }
 
@@ -122,7 +127,7 @@ impl Default for BottomBarSettings {
         Self {
             show_path_bar: true,
             show_copy_path: true,
-            show_reveal_in_finder: false,
+            show_reveal_in_file_manager: false,
             show_word_count: true,
         }
     }
@@ -200,6 +205,10 @@ pub struct AppState {
 
 /// 内存中实时跟踪当前窗口边界的状态容器，退出时与前端配置一并落盘。
 pub struct LiveWindowBounds(pub Mutex<WindowBounds>);
+
+// -----------------------------------------------------------------------------------------------
+// 路径解析与边界校验
+// -----------------------------------------------------------------------------------------------
 
 /// 解析当前平台标准应用目录，供 `config.json` 与 `state.json` 共用。
 fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -308,6 +317,10 @@ pub fn normalize_config(mut config: AppConfig) -> AppConfig {
     config
 }
 
+// -----------------------------------------------------------------------------------------------
+// 原子持久化与 Tauri 命令
+// -----------------------------------------------------------------------------------------------
+
 /// 从指定路径读取配置；文件不存在或 JSON 损坏时安静回退到默认值。
 pub fn load_config_from_path(path: &Path) -> AppConfig {
     let Ok(raw) = fs::read_to_string(path) else {
@@ -366,11 +379,43 @@ pub fn save_config_to_path(path: &Path, config: &AppConfig) -> Result<(), String
 
 /// 清洗并裁剪运行期状态：规范编辑模式与最近文件列表，并按先入先保留去重阅读进度（上限 50 篇，比例钳制到 `0.0..=1.0`）。
 pub fn normalize_app_state(mut state: AppState) -> AppState {
-    // 排版模式旧值 "rich" 迁移为 "typeset"，非法值回退排版模式，与前端 EditMode 联合类型保持一致
+    // 非法编辑模式值回退为排版视图，与前端 EditMode 联合类型保持一致
     if !matches!(state.session.edit_mode.as_str(), "typeset" | "source") {
         state.session.edit_mode = "typeset".to_string();
     }
     state.session.recent_files = normalize_recent_files(state.session.recent_files);
+
+    let mut clean_open_files = Vec::with_capacity(MAX_LAST_OPEN_FILES);
+    for path in state.session.last_open_files {
+        let trimmed = path.trim();
+        if trimmed.is_empty() || !crate::files::is_supported_markdown(Path::new(trimmed)) {
+            continue;
+        }
+        if !clean_open_files.iter().any(|existing| existing == trimmed) {
+            clean_open_files.push(trimmed.to_string());
+            if clean_open_files.len() >= MAX_LAST_OPEN_FILES {
+                break;
+            }
+        }
+    }
+    state.session.last_open_files = clean_open_files;
+
+    state.session.last_active_file = state.session.last_active_file.and_then(|raw| {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || !crate::files::is_supported_markdown(Path::new(trimmed)) {
+            return None;
+        }
+        if !state.session.last_open_files.is_empty()
+            && !state
+                .session
+                .last_open_files
+                .iter()
+                .any(|existing| existing == trimmed)
+        {
+            return None;
+        }
+        Some(trimmed.to_string())
+    });
 
     let mut normalized = Vec::with_capacity(MAX_READING_POSITIONS);
     for entry in state.reading_positions {
@@ -457,6 +502,10 @@ pub fn save_app_state(
     save_app_state_to_path(&path, &state)
 }
 
+// -----------------------------------------------------------------------------------------------
+// 单元测试
+// -----------------------------------------------------------------------------------------------
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -497,7 +546,7 @@ mod tests {
         cfg.typography.font_family = "serif".to_string();
         cfg.typography.font_size = 10; // 低于最小值 12，落盘应钳制到 12
         cfg.typography.line_height = 1.9;
-        cfg.bottom_bar.show_reveal_in_finder = true;
+        cfg.bottom_bar.show_reveal_in_file_manager = true;
 
         save_config_to_path(&path, &cfg).expect("save config should succeed");
         let loaded = load_config_from_path(&path);
@@ -512,7 +561,7 @@ mod tests {
         assert_eq!(loaded.typography.font_family, "serif");
         assert_eq!(loaded.typography.font_size, MIN_FONT_SIZE);
         assert_eq!(loaded.typography.line_height, 1.9);
-        assert!(loaded.bottom_bar.show_reveal_in_finder);
+        assert!(loaded.bottom_bar.show_reveal_in_file_manager);
 
         let raw = fs::read_to_string(&path).expect("read saved config json");
         assert!(raw.contains("\"general\""));
@@ -576,7 +625,7 @@ mod tests {
 
         let normalized = normalize_app_state(AppState {
             session: SessionState {
-                edit_mode: "rich".to_string(),
+                edit_mode: "invalid_mode".to_string(),
                 recent_files: vec![" /tmp/a.md ".to_string(), "/tmp/a.md".to_string()],
                 ..SessionState::default()
             },
@@ -660,5 +709,37 @@ mod tests {
         assert_eq!(normalized.typography.font_family, "sans");
         assert_eq!(normalized.typography.letter_spacing, "normal");
         assert_eq!(normalized.typography.line_width, 760);
+    }
+
+    #[test]
+    fn filters_and_caps_last_open_files_to_supported_markdown() {
+        let mut files = vec![
+            "/tmp/.env".to_string(),
+            "/etc/passwd".to_string(),
+            " /tmp/keep.md ".to_string(),
+            "/tmp/keep.md".to_string(),
+        ];
+        files.extend((1..=60).map(|idx| format!("/tmp/doc_{idx}.md")));
+
+        let normalized = normalize_app_state(AppState {
+            session: SessionState {
+                last_open_files: files,
+                last_active_file: Some("/tmp/.env".to_string()),
+                ..SessionState::default()
+            },
+            ..AppState::default()
+        });
+
+        assert_eq!(normalized.session.last_open_files.len(), MAX_LAST_OPEN_FILES);
+        assert_eq!(
+            normalized.session.last_open_files.first().map(String::as_str),
+            Some("/tmp/keep.md")
+        );
+        assert!(normalized
+            .session
+            .last_open_files
+            .iter()
+            .all(|path| crate::files::is_supported_markdown(Path::new(path))));
+        assert_eq!(normalized.session.last_active_file, None);
     }
 }

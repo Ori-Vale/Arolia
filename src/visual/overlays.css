@@ -2,7 +2,7 @@
  * 弹窗、菜单与浮层样式 (visual/overlays.css)
  * ===============================================================================================
  * 职责：定义大纲浮层、设置/确认/差异弹窗、下拉菜单、查找条、Tooltip、Toast 与拖入提示等浮层控件。
- * 边界：只管悬浮于画布之上的交互层，不含壳体骨架与正文排版；颜色与圆角优先引用 `tokens.css`，个别语义色暂写在使用处。
+ * 边界：只管悬浮于画布之上的交互层，不含壳体骨架与正文排版；主题语义色与圆角统一引用 `tokens.css`，仅保留少量控件级纯白文字与微投影。
  */
 
 /* ---------------------------------------------------------------------------------------------
@@ -238,7 +238,7 @@
 :root[data-theme="dark"] .arolia-alert {
   box-shadow:
     var(--shadow-dialog),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.07);
+    var(--shadow-dialog-inset);
 }
 
 .arolia-settings-sidebar {
@@ -698,7 +698,7 @@
   margin: 0 auto 6px;
   user-select: none;
   pointer-events: none;
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.12));
+  filter: drop-shadow(var(--shadow-about-icon));
 }
 
 .arolia-about-title {
@@ -787,8 +787,8 @@
   width: 16px;
   height: 16px;
   border-radius: var(--radius-pill);
-  background: #ffffff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  background: var(--toggle-knob);
+  box-shadow: var(--shadow-toggle-knob);
   transition: transform var(--motion-panel);
 }
 
@@ -797,7 +797,7 @@
 }
 
 /* ---------------------------------------------------------------------------------------------
- * 方案 B · 极简无边框横向确认弹窗（与设置页同源材质与字体）
+ * 极简无边框横向确认弹窗（与设置页同源材质与字体）
  * --------------------------------------------------------------------------------------------- */
 .arolia-alert {
   width: 348px;
@@ -870,7 +870,7 @@
 .arolia-btn-primary {
   border: none;
   background: var(--text-accent);
-  color: #ffffff;
+  color: var(--text-on-accent);
 }
 
 .arolia-btn-primary:hover {
@@ -1144,7 +1144,7 @@
 .arolia-external-banner-btn-primary {
   border-color: transparent;
   background: var(--text-accent);
-  color: #ffffff;
+  color: var(--text-on-accent);
 }
 
 .arolia-external-banner-btn-primary:hover {
@@ -1174,7 +1174,7 @@
 :root[data-theme="dark"] .arolia-diff-modal {
   box-shadow:
     var(--shadow-dialog),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.07);
+    var(--shadow-dialog-inset);
 }
 
 .arolia-diff-header {
@@ -1491,7 +1491,7 @@
 }
 
 .arolia-findbar-count[data-empty="true"] {
-  color: var(--search-empty-text);
+  color: var(--find-empty-text);
 }
 
 .arolia-findbar-replace-actions {
@@ -1583,12 +1583,12 @@
   cursor: default;
 }
 
-.arolia-search-match {
-  background: var(--search-match-surface);
+.arolia-find-match {
+  background: var(--find-match-surface);
   border-radius: 3px;
 }
 
-.arolia-search-match-active {
-  background: var(--search-match-active-surface);
-  box-shadow: 0 0 0 1px var(--search-match-active-ring);
+.arolia-find-match-active {
+  background: var(--find-match-active-surface);
+  box-shadow: 0 0 0 1px var(--find-match-active-ring);
 }

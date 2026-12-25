@@ -175,12 +175,6 @@ pub fn build_app_menu(app: &AppHandle, is_zh: bool) -> tauri::Result<Menu<Wry>> 
     )
     .accelerator("CmdOrCtrl+\\")
     .build(app)?;
-    let toggle_pathbar_item = MenuItemBuilder::with_id(
-        "toggle_pathbar",
-        if is_zh { "显示或隐藏路径栏" } else { "Toggle Path Bar" },
-    )
-    .accelerator("CmdOrCtrl+Alt+P")
-    .build(app)?;
     let fullscreen_item = PredefinedMenuItem::fullscreen(
         app,
         Some(if is_zh { "进入全屏幕" } else { "Toggle Full Screen" }),
@@ -189,7 +183,6 @@ pub fn build_app_menu(app: &AppHandle, is_zh: bool) -> tauri::Result<Menu<Wry>> 
     let view_submenu = SubmenuBuilder::new(app, if is_zh { "视图" } else { "View" })
         .item(&toggle_mode_item)
         .item(&toggle_outline_item)
-        .item(&toggle_pathbar_item)
         .separator()
         .item(&fullscreen_item)
         .build()?;

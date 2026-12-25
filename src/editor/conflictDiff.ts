@@ -166,7 +166,7 @@ function buildLineOps(currentLines: string[], diskLines: string[]): DiffLine[] {
   return ops;
 }
 
-/// 对比当前未保存文本与磁盘最新版本，仅抽出包含改动的区块（前后各保留 `contextLines` 行上下文）。
+/** 对比当前未保存文本与磁盘最新版本，仅抽出包含改动的区块（前后各保留 `contextLines` 行上下文）。 */
 export function computeConflictDiff(
   currentText: string,
   diskText: string,

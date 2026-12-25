@@ -1,11 +1,11 @@
 // ===============================================================================================
-// 跨模式查找与替换状态管理 (hooks/useFindReplace)
+// 跨模式查找与替换状态管理 (state/useFindReplace)
 // ===============================================================================================
 // 职责：托管右上角悬浮查找与替换条的开关、输入、大小写、匹配计数与聚焦请求，并转发至当前激活编辑器句柄。
-// 边界：不参与文档内容存储或全文匹配算法，只与编辑器暴露的 `EditorSearchHandle` 通信。
+// 边界：不参与文档内容存储或全文匹配算法，只与编辑器暴露的 `EditorFindHandle` 通信。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { EditorSearchHandle, SearchMatchSummary } from "../editor/findReplace";
+import type { EditorFindHandle, FindMatchSummary } from "../editor/findReplace";
 
 const MAX_AUTO_SEED_SELECTION_LEN = 120; // 打开查找时自动带入选中文本的长度上限 (字符)
 
@@ -15,10 +15,10 @@ export function useFindReplace(activeTabId: string) {
   const [findQuery, setFindQuery] = useState("");
   const [replaceText, setReplaceText] = useState("");
   const [findCaseSensitive, setFindCaseSensitive] = useState(false);
-  const [findSummary, setFindSummary] = useState<SearchMatchSummary>({ total: 0, activeIndex: -1 });
+  const [findSummary, setFindSummary] = useState<FindMatchSummary>({ total: 0, activeIndex: -1 });
   const [findFocusSeq, setFindFocusSeq] = useState(0);
   const [findFocusTarget, setFindFocusTarget] = useState<"find" | "replace">("find");
-  const editorSearchHandleRef = useRef<EditorSearchHandle | null>(null);
+  const editorFindHandleRef = useRef<EditorFindHandle | null>(null);
   const findOpenRef = useRef(findOpen);
   findOpenRef.current = findOpen;
   const findQueryRef = useRef(findQuery);
@@ -32,7 +32,7 @@ export function useFindReplace(activeTabId: string) {
     }
   }, [activeTabId, findOpen, findQuery]);
 
-  const activeSearchQuery = useMemo(
+  const activeFindQuery = useMemo(
     () => ({
       query: findOpen ? findQuery : "",
       caseSensitive: findCaseSensitive,
@@ -40,9 +40,9 @@ export function useFindReplace(activeTabId: string) {
     [findCaseSensitive, findOpen, findQuery]
   );
 
-  /// 若当前编辑器选中了单行短文本，打开查找时自动带入；否则保持上次状态（关前清空即为空）。
+  /** 若当前编辑器选中了单行短文本，打开查找时自动带入；否则保持上次状态（关前清空即为空）。 */
   const resolveSeedQuery = useCallback((): string | null => {
-    const selected = editorSearchHandleRef.current?.getSelectedText() ?? "";
+    const selected = editorFindHandleRef.current?.getSelectedText() ?? "";
     if (
       selected.length > 0 &&
       selected.length <= MAX_AUTO_SEED_SELECTION_LEN &&
@@ -80,7 +80,7 @@ export function useFindReplace(activeTabId: string) {
     setFindOpen(false);
     if (wasOpen && options?.restoreFocus !== false) {
       window.requestAnimationFrame(() => {
-        editorSearchHandleRef.current?.focusEditor();
+        editorFindHandleRef.current?.focusEditor();
       });
     }
   }, []);
@@ -100,11 +100,11 @@ export function useFindReplace(activeTabId: string) {
     if (!findOpenRef.current) {
       setFindOpen(true);
       window.requestAnimationFrame(() => {
-        editorSearchHandleRef.current?.findPrev();
+        editorFindHandleRef.current?.findPrev();
       });
       return;
     }
-    editorSearchHandleRef.current?.findPrev();
+    editorFindHandleRef.current?.findPrev();
   }, []);
 
   const findNext = useCallback(() => {
@@ -114,19 +114,19 @@ export function useFindReplace(activeTabId: string) {
     if (!findOpenRef.current) {
       setFindOpen(true);
       window.requestAnimationFrame(() => {
-        editorSearchHandleRef.current?.findNext();
+        editorFindHandleRef.current?.findNext();
       });
       return;
     }
-    editorSearchHandleRef.current?.findNext();
+    editorFindHandleRef.current?.findNext();
   }, []);
 
   const replaceCurrent = useCallback(() => {
-    editorSearchHandleRef.current?.replaceCurrent(replaceText);
+    editorFindHandleRef.current?.replaceCurrent(replaceText);
   }, [replaceText]);
 
   const replaceAll = useCallback(() => {
-    editorSearchHandleRef.current?.replaceAll(replaceText);
+    editorFindHandleRef.current?.replaceAll(replaceText);
   }, [replaceText]);
 
   return {
@@ -138,8 +138,8 @@ export function useFindReplace(activeTabId: string) {
     findSummary,
     findFocusSeq,
     findFocusTarget,
-    editorSearchHandleRef,
-    activeSearchQuery,
+    editorFindHandleRef,
+    activeFindQuery,
     setFindQuery,
     setReplaceText,
     setFindSummary,

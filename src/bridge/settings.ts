@@ -43,7 +43,7 @@ export interface TypographySettings {
 export interface BottomBarSettings {
   showPathBar: boolean;
   showCopyPath: boolean;
-  showRevealInFinder: boolean;
+  showRevealInFileManager: boolean;
   showWordCount: boolean;
 }
 
@@ -72,7 +72,7 @@ export interface AppState {
   readingPositions: ReadingPositionEntry[];
 }
 
-/// 读取本地 `config.json` 用户偏好配置（浏览器预览返回 null）。
+/** 读取本地 `config.json` 用户偏好配置（浏览器预览返回 null）。 */
 export async function loadAppConfig(): Promise<AppConfig | null> {
   if (!isTauriRuntime()) {
     return null;
@@ -80,7 +80,7 @@ export async function loadAppConfig(): Promise<AppConfig | null> {
   return invoke<AppConfig>("load_app_config");
 }
 
-/// 将用户偏好配置持久化到本地 `config.json`。
+/** 将用户偏好配置持久化到本地 `config.json`。 */
 export async function saveAppConfig(config: AppConfig): Promise<void> {
   if (!isTauriRuntime()) {
     return;
@@ -88,7 +88,7 @@ export async function saveAppConfig(config: AppConfig): Promise<void> {
   await invoke<void>("save_app_config", { config });
 }
 
-/// 读取独立存放于 `state.json` 的运行期状态（浏览器预览返回 null）。
+/** 读取独立存放于 `state.json` 的运行期状态（浏览器预览返回 null）。 */
 export async function loadAppState(): Promise<AppState | null> {
   if (!isTauriRuntime()) {
     return null;
@@ -96,7 +96,7 @@ export async function loadAppState(): Promise<AppState | null> {
   return invoke<AppState>("load_app_state");
 }
 
-/// 将运行期状态持久化到 `state.json`。
+/** 将运行期状态持久化到 `state.json`。 */
 export async function saveAppState(state: AppState): Promise<void> {
   if (!isTauriRuntime()) {
     return;

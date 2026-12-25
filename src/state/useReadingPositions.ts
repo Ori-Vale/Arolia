@@ -1,12 +1,14 @@
 // ===============================================================================================
-// 阅读滚动进度记录 (hooks/useReadingPositions)
+// 阅读滚动进度记录 (state/useReadingPositions)
 // ===============================================================================================
 // 职责：管理会话内标签滚动比例与待随 `state.json` 统一落盘的最近 50 篇阅读进度（MRU 顺序）。
 // 边界：不直接发起 IPC 写入；变更时通知外层统一调度 `state.json` 保存，避免与窗口/会话写入互相覆盖。
 
 import { useCallback, useRef } from "react";
 import type { ReadingPositionEntry } from "../bridge/settings";
-import { MAX_READING_POSITIONS, type TabDocument } from "./configHelpers";
+import type { TabDocument } from "./tabSession";
+
+const MAX_READING_POSITIONS = 50; // 持久化阅读进度上限 (篇)
 
 export function useReadingPositions(
   rememberReadingPosition: boolean,

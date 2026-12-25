@@ -1,8 +1,9 @@
 // ===============================================================================================
 // Arolia 桌面功能入口 (lib)
 // ===============================================================================================
-// 职责：启动桌面窗口、恢复上次窗口尺寸与位置、创建系统菜单并向界面暴露本地文件与配置命令。
-// 边界：这里只连接各业务模块与窗口生命周期；具体文件与配置处理下沉到 files 与 settings。
+// 职责：启动桌面窗口、维护主窗口导航白名单锁、恢复上次窗口尺寸与位置、登记可信打开路径白名单
+//       并向界面暴露本地文件与配置命令。
+// 边界：这里只连接各业务模块与窗口生命周期；具体文件校验、白名单实现与配置处理下沉到 files 与 settings。
 
 mod files;
 #[cfg(target_os = "macos")]
@@ -11,14 +12,15 @@ mod settings;
 
 use files::{
     inspect_markdown_file, is_supported_markdown, open_external_url, read_markdown_file,
-    resolve_relative_path, reveal_in_finder, strip_windows_verbatim_prefix, write_markdown_file,
-    OpenedPaths, SUPPORTED_MARKDOWN_EXTENSIONS,
+    resolve_relative_path, reveal_in_file_manager, reveal_relative_file,
+    strip_windows_verbatim_prefix, write_markdown_file, OpenedPaths,
+    SUPPORTED_MARKDOWN_EXTENSIONS,
 };
 use settings::{
     config_file_path, load_app_config, load_app_state, load_app_state_from_path,
     load_config_from_path, save_app_config, save_app_state, save_app_state_to_path,
     state_file_path, LiveWindowBounds, WindowBounds, DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH,
-    MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
+    MAX_LAST_OPEN_FILES, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -29,6 +31,10 @@ use tauri::{
     AppHandle, DragDropEvent, Emitter, LogicalPosition, LogicalSize, Manager, State, WindowEvent,
 };
 use tauri_plugin_dialog::DialogExt;
+
+// -----------------------------------------------------------------------------------------------
+// 窗口状态与外部打开队列
+// -----------------------------------------------------------------------------------------------
 
 /// 标记主窗口是否已由前端首帧就绪或兜底定时器显示，避免重复触发显示与聚焦。
 struct WindowShown(AtomicBool);
@@ -44,6 +50,27 @@ struct OpenFileQueue(Mutex<OpenFileQueueState>);
 
 /// 前端完成配置读取与首帧样式同步后再展示窗口，彻底消除启动字体闪跳。
 const WINDOW_SHOW_FALLBACK_MS: u64 = 380;
+
+/// 限制主 WebView 仅能停留在应用自身页面，阻止任何外部链接（如中键点击内嵌 HTML 徽章）劫持编辑器窗口。
+fn is_allowed_app_navigation(url: &tauri::Url) -> bool {
+    if url.as_str() == "about:blank" {
+        return true;
+    }
+    if url.scheme() == "tauri" {
+        return true;
+    }
+    if matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost") {
+        return true;
+    }
+    #[cfg(debug_assertions)]
+    if url.scheme() == "http"
+        && matches!(url.host_str(), Some("localhost") | Some("127.0.0.1"))
+        && url.port() == Some(1420)
+    {
+        return true;
+    }
+    false
+}
 
 /// 筛选存在的受支持 Markdown 文件，规范化为绝对路径并按原顺序去重。
 fn collect_supported_file_paths(paths: impl IntoIterator<Item = PathBuf>) -> Vec<String> {
@@ -108,6 +135,10 @@ fn dispatch_open_files(app_handle: &AppHandle, paths: Vec<String>) {
         let _ = app_handle.emit("arolia://open-files", paths);
     }
 }
+
+// -----------------------------------------------------------------------------------------------
+// 窗口恢复与 Tauri 命令
+// -----------------------------------------------------------------------------------------------
 
 /// 根据前端解析后的界面语言重建并同步系统菜单栏。
 #[tauri::command]
@@ -194,10 +225,12 @@ fn restore_main_window(app: &AppHandle, saved: &WindowBounds) {
                 }
             }
             WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
-                // 拖放路径属可信入口：在事件分发链上同步登记，前端收到拖放事件发起读取前集合已就绪
+                // 拖放路径属可信入口：仅登记存在的受支持 Markdown 文件，与双击打开过滤规则一致
                 let opened = app_handle.state::<OpenedPaths>();
                 for path in paths {
-                    opened.register(path);
+                    if is_supported_markdown(path) && path.is_file() {
+                        opened.register(path);
+                    }
                 }
             }
             _ => {}
@@ -231,7 +264,7 @@ fn show_main_window(app: AppHandle, shown: State<'_, WindowShown>) {
 ///
 /// 选中的路径登记为已打开，读取命令据此放行。
 #[tauri::command]
-async fn pick_markdown_files(app: AppHandle) -> Vec<String> {
+async fn open_markdown_dialog(app: AppHandle) -> Vec<String> {
     let visible_window = app
         .get_webview_window("main")
         .filter(|win| win.is_visible().unwrap_or(false));
@@ -322,6 +355,10 @@ fn confirm_app_exit(app: AppHandle, bounds: State<'_, LiveWindowBounds>) {
     app.exit(0);
 }
 
+// -----------------------------------------------------------------------------------------------
+// 应用启动与事件循环
+// -----------------------------------------------------------------------------------------------
+
 /// 启动 Arolia 桌面程序。
 ///
 /// 恢复本地窗口几何、挂载菜单与文件对话框，并向界面暴露文档与配置命令。
@@ -356,6 +393,11 @@ pub fn run() {
             dispatch_open_files(app, paths);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("arolia-nav-guard")
+                .on_navigation(|_webview, url| is_allowed_app_navigation(url))
+                .build(),
+        )
         .manage(LiveWindowBounds(Mutex::new(WindowBounds::default())))
         .manage(WindowShown(AtomicBool::new(false)))
         .manage(OpenedPaths::default())
@@ -375,11 +417,21 @@ pub fn run() {
                 *live = initial_state.window.clone();
             }
 
-            // 启动恢复标签与冷启动关联文件都来自状态文件或系统事件，属可信入口，统一登记为已打开
+            // 启动恢复标签仅在开启恢复开关且校验后缀/存在性/上限后才登记；冷启动关联文件同样属可信入口
             {
                 let opened = app.state::<OpenedPaths>();
-                for path in &initial_state.session.last_open_files {
-                    opened.register(Path::new(path));
+                if initial_config.general.restore_session {
+                    for path in initial_state
+                        .session
+                        .last_open_files
+                        .iter()
+                        .take(MAX_LAST_OPEN_FILES)
+                    {
+                        let candidate = Path::new(path);
+                        if is_supported_markdown(candidate) && candidate.is_file() {
+                            opened.register(candidate);
+                        }
+                    }
                 }
                 if let Ok(queue) = app.state::<OpenFileQueue>().0.lock() {
                     for path in queue.pending_paths.iter() {
@@ -409,7 +461,8 @@ pub fn run() {
             inspect_markdown_file,
             open_external_url,
             resolve_relative_path,
-            reveal_in_finder,
+            reveal_in_file_manager,
+            reveal_relative_file,
             load_app_config,
             save_app_config,
             load_app_state,
@@ -417,7 +470,7 @@ pub fn run() {
             sync_app_menu,
             show_main_window,
             hide_main_window,
-            pick_markdown_files,
+            open_markdown_dialog,
             save_markdown_dialog,
             take_pending_open_files,
             confirm_app_exit
@@ -451,4 +504,34 @@ pub fn run() {
         #[cfg(not(target_os = "macos"))]
         let _ = (app_handle, event);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_allowed_app_navigation;
+
+    #[test]
+    fn blocks_external_and_file_navigation_in_main_webview() {
+        let allowed = [
+            "about:blank",
+            "tauri://localhost/",
+            "http://tauri.localhost/",
+            "https://tauri.localhost/index.html",
+        ];
+        for raw in allowed {
+            let url = tauri::Url::parse(raw).expect("valid url");
+            assert!(is_allowed_app_navigation(&url), "should allow {raw}");
+        }
+
+        let blocked = [
+            "https://example.com/",
+            "http://example.com/docs",
+            "file:///etc/passwd",
+            "mailto:hello@example.com",
+        ];
+        for raw in blocked {
+            let url = tauri::Url::parse(raw).expect("valid url");
+            assert!(!is_allowed_app_navigation(&url), "should block {raw}");
+        }
+    }
 }

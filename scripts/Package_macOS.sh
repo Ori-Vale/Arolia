@@ -10,7 +10,7 @@
 set -euo pipefail
 
 # -----------------------------------------------------------------------------------------------
-# 路径、版本与构建号（以 src-tauri/tauri.conf.json 为唯一版本源）
+# 路径、版本与构建号（以 src-tauri/Cargo.toml 为唯一版本源）
 # -----------------------------------------------------------------------------------------------
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,19 +18,26 @@ PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 TAURI_DIR="${PROJECT_ROOT}/src-tauri"
 BUNDLE_DIR="${TAURI_DIR}/target/bundle"
 MACOS_BUNDLE_DIR="${BUNDLE_DIR}/macOS"
-ICON_SOURCE="${PROJECT_ROOT}/assets/icon/App_Icon.png"
+ICON_SOURCE="${PROJECT_ROOT}/assets/icons/App_Icon.png"
 ICON_ICNS="${TAURI_DIR}/icons/icon.icns"
 DOC_ICON_ICNS="${TAURI_DIR}/icons/markdown.icns"
 APP_ICON_BUNDLE="${TAURI_DIR}/target/icons/AppIcon.icon"
 APP_BUNDLE_NAME="Arolia.app"
 
 VERSION="$(
-  python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])' \
-    "${TAURI_DIR}/tauri.conf.json"
+  awk '
+    /^\[package\]/ { in_pkg = 1; next }
+    /^\[/ { in_pkg = 0 }
+    in_pkg && /^version[[:space:]]*=/ {
+      gsub(/.*=[[:space:]]*"|".*/, "")
+      print
+      exit
+    }
+  ' "${TAURI_DIR}/Cargo.toml"
 )"
 
 if [[ -z "${VERSION}" ]]; then
-  echo "错误：无法从 src-tauri/tauri.conf.json 读取版本号" >&2
+  echo "错误：无法从 src-tauri/Cargo.toml 读取版本号" >&2
   exit 1
 fi
 
@@ -564,7 +571,6 @@ main() {
   require_tool npm "请确认 Node.js 与 npm 已加入 PATH。"
   require_tool cargo "请确认 Rust 工具链已加入 PATH。"
   require_tool rustup "请确认 rustup 已安装并加入 PATH。"
-  require_tool python3 "请确认 python3 已安装。"
   require_tool swift "请确认已安装 Xcode Command Line Tools。"
   require_tool codesign "请确认已安装 Xcode Command Line Tools。"
 

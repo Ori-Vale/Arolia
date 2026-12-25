@@ -9,16 +9,16 @@ import { countFrontmatterLines } from "./frontmatter";
 export interface OutlineItem {
   level: number;
   text: string;
-  /** 在文档所有标题中的序号（用于排版模式按标题 DOM 顺序定位） */
+  /** 在文档所有标题中的序号（用于排版视图按标题 DOM 顺序定位） */
   headingIndex: number;
-  /** 源码中的 1-based 行号（用于源码模式滚动定位） */
+  /** 源码中的 1-based 行号（用于源码视图滚动定位） */
   lineNumber: number;
 }
 
 const HEADING_PATTERN = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
 const FENCE_PATTERN = /^(\s*)(`{3,}|~{3,})/;
 
-/// 提取文档大纲列表。
+/** 提取文档大纲列表。 */
 export function extractOutline(markdown: string): OutlineItem[] {
   const lines = markdown.split(/\r?\n/);
   const items: OutlineItem[] = [];

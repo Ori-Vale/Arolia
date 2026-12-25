@@ -1,13 +1,15 @@
 # 内部工作文档与本地产物
-.orivale/
 .DS_Store
 *.log
+.mimocode
+.orivale/
 
 # 前端依赖与构建输出
-node_modules/
 dist/
 dist-ssr/
+node_modules/
 
 # Rust / Tauri 构建缓存与签名产物
-src-tauri/target/
 src-tauri/gen/
+src-tauri/target/
+

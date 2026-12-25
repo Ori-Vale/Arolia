@@ -1,8 +1,10 @@
 // ===============================================================================================
 // Markdown 文件读写与路径处理 (files)
 // ===============================================================================================
-// 职责：检查 Markdown 文件名、读取和保存文件，并整理界面显示的文件路径、外链与访达定位。
-// 边界：直接操作用户磁盘上的普通文件，不建立文档库或额外索引。
+// 职责：管理会话路径信任白名单（OpenedPaths），检查 Markdown/图片后缀，读写文件、解析相对路径，
+//       并处理系统外链与文件管理器定位。
+// 边界：直接操作用户磁盘上的普通文件，不建立文档库或额外索引；
+//       除可信入口打开过的路径外，命令层拒绝读写、探测或定位任意磁盘文件。
 
 use serde::Serialize;
 use std::collections::HashSet;
@@ -15,6 +17,10 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, State};
 
+// -----------------------------------------------------------------------------------------------
+// 信任白名单与文件签名
+// -----------------------------------------------------------------------------------------------
+
 /// 限制相对路径最多向上跳出的目录层级，既支持常见 `../assets` 资源，也阻断任意越界探测。
 const MAX_RELATIVE_PARENT_STEPS: usize = 3;
 
@@ -24,21 +30,42 @@ const ERR_NOT_OPENED: &str =
 
 static ATOMIC_WRITE_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// 本次会话中经可信入口打开过的文件路径集合，充当读写命令的信任白名单。
+/// 本次会话中经可信入口打开过的文件路径集合（按归一化键存储），充当读写、探测与定位命令的信任白名单。
 ///
-/// 只有原生文件对话框、另存为对话框、系统文件关联、窗口拖放、启动恢复与相对链接解析
-/// 这六类路径来源会进入集合；命令层据此拒绝渲染内容凭空构造的路径，
-/// 防止脚本借 IPC 读写任意磁盘文件。
+/// 只有原生打开对话框、另存为对话框、系统文件关联、窗口拖放（仅 Markdown）、启动恢复（受开关与上限约束）
+/// 与已信任文档里的相对 `.md` 链接解析这六类来源会进入集合；
+/// 命令层据此拒绝渲染内容凭空构造的路径，防止脚本借 IPC 访问任意磁盘文件。
 #[derive(Default)]
-pub struct OpenedPaths(pub Mutex<HashSet<PathBuf>>);
+pub struct OpenedPaths(pub Mutex<HashSet<String>>);
+
+/// 将路径归一化为用于白名单比对的稳定键：剥离 Windows `\\?\` 前缀、统一分隔符并处理末尾斜杠与 Windows 大小写。
+fn normalize_path_key(path: &Path) -> String {
+    let cleaned = strip_windows_verbatim_prefix(&path.to_string_lossy());
+    #[cfg(windows)]
+    {
+        let mut normalized = cleaned.replace('/', "\\");
+        while normalized.len() > 3 && normalized.ends_with('\\') {
+            normalized.pop();
+        }
+        normalized.to_ascii_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        let mut normalized = cleaned;
+        while normalized.len() > 1 && normalized.ends_with('/') {
+            normalized.pop();
+        }
+        normalized
+    }
+}
 
 impl OpenedPaths {
-    /// 把路径登记为已打开；同时收录原始形式与规范化形式，规避 Windows `\\?\` 前缀造成的比对差异。
+    /// 把路径登记为已打开；同时收录原始形式与规范化形式，规避 Windows `\\?\` 前缀与大小写差异。
     pub fn register(&self, path: &Path) {
         if let Ok(mut guard) = self.0.lock() {
-            guard.insert(path.to_path_buf());
+            guard.insert(normalize_path_key(path));
             if let Ok(canonical) = fs::canonicalize(path) {
-                guard.insert(canonical);
+                guard.insert(normalize_path_key(&canonical));
             }
         }
     }
@@ -48,11 +75,11 @@ impl OpenedPaths {
         let Ok(guard) = self.0.lock() else {
             return false;
         };
-        if guard.contains(path) {
+        if guard.contains(&normalize_path_key(path)) {
             return true;
         }
         fs::canonicalize(path)
-            .map(|canonical| guard.contains(&canonical))
+            .map(|canonical| guard.contains(&normalize_path_key(&canonical)))
             .unwrap_or(false)
     }
 }
@@ -122,8 +149,24 @@ pub fn inspect_markdown_file(path: String, opened: State<'_, OpenedPaths>) -> Fi
     inspect_file_signature(target)
 }
 
+// -----------------------------------------------------------------------------------------------
+// 路径规范化与文件读取 / 写入
+// -----------------------------------------------------------------------------------------------
+
 /// 受支持的 Markdown 文件扩展名（包含常见主后缀与早年通用别名）。
 pub const SUPPORTED_MARKDOWN_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "mkdn"];
+
+/// 允许通过相对路径在排版视图中展示的图片扩展名。
+pub const SUPPORTED_IMAGE_EXTENSIONS: &[&str] =
+    &["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp", "ico"];
+
+/// 相对路径解析目标的权限分类：按最小权限分别放行，互不越界。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RelativeTargetKind {
+    Markdown,
+    Image,
+    Other,
+}
 
 /// 判断路径是否为受支持的 Markdown 文件（忽略大小写）。
 ///
@@ -135,6 +178,27 @@ pub fn is_supported_markdown(path: &Path) -> bool {
     SUPPORTED_MARKDOWN_EXTENSIONS
         .iter()
         .any(|candidate| ext.eq_ignore_ascii_case(candidate))
+}
+
+/// 判断路径是否为受支持的本地图片文件（忽略大小写）。
+pub fn is_supported_image(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|value| value.to_str()) else {
+        return false;
+    };
+    SUPPORTED_IMAGE_EXTENSIONS
+        .iter()
+        .any(|candidate| ext.eq_ignore_ascii_case(candidate))
+}
+
+/// 按扩展名将相对路径目标划分为 Markdown 文档、图片或其他文件。
+pub fn classify_relative_target(path: &Path) -> RelativeTargetKind {
+    if is_supported_markdown(path) {
+        RelativeTargetKind::Markdown
+    } else if is_supported_image(path) {
+        RelativeTargetKind::Image
+    } else {
+        RelativeTargetKind::Other
+    }
 }
 
 /// 剥离 Windows `fs::canonicalize` 附加的逐字路径前缀（`\\?\` 与 `\\?\UNC\`），避免污染界面展示。
@@ -256,10 +320,14 @@ pub fn write_markdown_file(
     content: String,
     opened: State<'_, OpenedPaths>,
 ) -> Result<FileSignature, String> {
-    if !opened.contains(Path::new(&path)) {
+    let target = Path::new(&path);
+    if !opened.contains(target) {
         return Err(ERR_NOT_OPENED.to_string());
     }
-    write_markdown_file_inner(path, content)
+    let signature = write_markdown_file_inner(path.clone(), content)?;
+    // 新建保存或外部删除后重新落盘时，canonicalize 此时才能成功；补登规范路径避免后续被误拒
+    opened.register(Path::new(&path));
+    Ok(signature)
 }
 
 /// 写回的纯实现：只关心原子落盘本身，不含信任校验。
@@ -310,6 +378,10 @@ fn write_markdown_file_inner(path: String, content: String) -> Result<FileSignat
 
     Ok(inspect_file_signature(&target))
 }
+
+// -----------------------------------------------------------------------------------------------
+// 外链、相对资源解析与文件管理器定位
+// -----------------------------------------------------------------------------------------------
 
 /// 校验外链协议，仅放行安全的 `http://`、`https://` 与 `mailto:`，并剔除控制字符。
 pub fn is_allowed_external_url(url: &str) -> bool {
@@ -372,13 +444,13 @@ pub fn open_external_url(url: String) -> Result<(), String> {
 
 /// 将 Markdown 内的相对资源或文档路径解析为磁盘上的规范绝对路径。
 ///
-/// 会自动剥离 URL 中的 `#锚点` 与 `?参数` 并解码 `%20` 等路径转义；
-/// 拒绝绝对路径、Windows 带根/带盘符路径与过深 `../` 越界跳出，
-/// 若目标非文件或不存在则安静返回 `Ok(None)`。
+/// 前提：`base_file` 本身必须已在 [OpenedPaths] 信任白名单内，防止借任意起点路径绕过门禁。
+/// 解析时会剥离 `#锚点` 与 `?参数`、解码 `%20` 等转义，拒绝绝对路径、Windows 带根/带盘符路径与过深 `../`。
 ///
-/// 校验通过后会把目标登记为已打开路径并加入 asset 协议白名单：
-/// 前者让正文里的相对 `.md` 链接能经正常读取流程在新标签打开，
-/// 后者让该文件（如图片）可以被 WebView 加载，而未通过校验的文件永远无法被 asset 协议触及。
+/// 校验通过后按最小权限分流：
+/// - Markdown 文档：仅登记进 [OpenedPaths] 供新标签打开，不加入 asset 协议；
+/// - 图片文件：仅加入 asset 协议供 WebView 显示，不登记进 [OpenedPaths]；
+/// - 其他文件：两道白名单均不放行，安静返回 `Ok(None)`。
 #[tauri::command]
 pub fn resolve_relative_path(
     app: AppHandle,
@@ -386,15 +458,29 @@ pub fn resolve_relative_path(
     base_file: String,
     relative: String,
 ) -> Result<Option<String>, String> {
+    if !opened.contains(Path::new(&base_file)) {
+        return Ok(None);
+    }
     let resolved = resolve_relative_path_inner(&base_file, &relative)?;
     let Some(canonical) = resolved else {
         return Ok(None);
     };
 
-    opened.register(&canonical);
-    let _ = app.asset_protocol_scope().allow_file(&canonical);
-
-    Ok(Some(canonical.to_string_lossy().into_owned()))
+    match classify_relative_target(&canonical) {
+        RelativeTargetKind::Markdown => {
+            opened.register(&canonical);
+            Ok(Some(strip_windows_verbatim_prefix(
+                &canonical.to_string_lossy(),
+            )))
+        }
+        RelativeTargetKind::Image => {
+            let _ = app.asset_protocol_scope().allow_file(&canonical);
+            Ok(Some(strip_windows_verbatim_prefix(
+                &canonical.to_string_lossy(),
+            )))
+        }
+        RelativeTargetKind::Other => Ok(None),
+    }
 }
 
 /// 相对路径解析的纯实现：只做校验与拼接，不含信任登记与 asset 白名单写入。
@@ -454,31 +540,68 @@ fn resolve_relative_path_inner(
     Ok(Some(canonical))
 }
 
-/// 在系统文件管理器中定位并选中指定文件（macOS 为访达）。
-#[tauri::command]
-pub fn reveal_in_finder(path: String) -> Result<(), String> {
-    let target = PathBuf::from(&path);
+/// 在系统文件管理器中定位并选中指定磁盘路径（共享底层实现）。
+fn reveal_path_in_file_manager(target: &Path) -> Result<(), String> {
     if !target.exists() {
         return Err("File no longer exists on disk.".to_string());
     }
 
     #[cfg(target_os = "macos")]
-    let spawn_result = Command::new("open").arg("-R").arg(&target).spawn();
+    let spawn_result = Command::new("open").arg("-R").arg(target).spawn();
 
     #[cfg(target_os = "windows")]
-    let spawn_result = Command::new("explorer")
-        .arg(format!("/select,{}", target.display()))
-        .spawn();
+    let spawn_result = {
+        let cleaned = strip_windows_verbatim_prefix(&target.to_string_lossy());
+        Command::new("explorer")
+            .arg(format!("/select,{cleaned}"))
+            .spawn()
+    };
 
     #[cfg(all(unix, not(target_os = "macos")))]
     let spawn_result = Command::new("xdg-open")
-        .arg(target.parent().unwrap_or(&target))
+        .arg(target.parent().unwrap_or(target))
         .spawn();
 
     spawn_result
         .map(|_| ())
         .map_err(|err| format!("Failed to reveal file: {}", err))
 }
+
+/// 在系统文件管理器中定位并选中已打开的文档（macOS 访达 / Windows 资源管理器 / Linux 文件管理器）。
+#[tauri::command]
+pub fn reveal_in_file_manager(
+    path: String,
+    opened: State<'_, OpenedPaths>,
+) -> Result<(), String> {
+    let target = Path::new(&path);
+    if !opened.contains(target) {
+        return Err(ERR_NOT_OPENED.to_string());
+    }
+    reveal_path_in_file_manager(target)
+}
+
+/// 在系统文件管理器中定位已信任文档里的相对本地文件链接（如 `./LICENSE`）。
+///
+/// 不将目标加入读写或 asset 协议白名单，也不直接执行文件，仅高亮选中它。
+#[tauri::command]
+pub fn reveal_relative_file(
+    opened: State<'_, OpenedPaths>,
+    base_file: String,
+    relative: String,
+) -> Result<bool, String> {
+    if !opened.contains(Path::new(&base_file)) {
+        return Err(ERR_NOT_OPENED.to_string());
+    }
+    let Some(canonical) = resolve_relative_path_inner(&base_file, &relative)? else {
+        return Ok(false);
+    };
+    reveal_path_in_file_manager(&canonical)?;
+    Ok(true)
+}
+
+// -----------------------------------------------------------------------------------------------
+// 单元测试
+// -----------------------------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
@@ -525,7 +648,7 @@ mod tests {
 
     #[test]
     fn allows_only_safe_external_url_schemes() {
-        assert!(is_allowed_external_url("https://iced.rs"));
+        assert!(is_allowed_external_url("https://example.com"));
         assert!(is_allowed_external_url("HTTP://example.com/docs"));
         assert!(is_allowed_external_url("mailto:hello@example.com"));
         assert!(!is_allowed_external_url("javascript:alert(1)"));
@@ -696,6 +819,47 @@ mod tests {
         assert_eq!(
             strip_windows_verbatim_prefix("/Users/orivale/note.md"),
             "/Users/orivale/note.md"
+        );
+    }
+
+    #[test]
+    fn classifies_relative_target_by_least_privilege() {
+        assert_eq!(
+            classify_relative_target(Path::new("./CHANGELOG.md")),
+            RelativeTargetKind::Markdown
+        );
+        assert_eq!(
+            classify_relative_target(Path::new("./guide.MKDN")),
+            RelativeTargetKind::Markdown
+        );
+        assert_eq!(
+            classify_relative_target(Path::new("./assets/App_Icon.png")),
+            RelativeTargetKind::Image
+        );
+        assert_eq!(
+            classify_relative_target(Path::new("./logo.SVG")),
+            RelativeTargetKind::Image
+        );
+        assert_eq!(
+            classify_relative_target(Path::new("./LICENSE")),
+            RelativeTargetKind::Other
+        );
+        assert_eq!(
+            classify_relative_target(Path::new("./.env")),
+            RelativeTargetKind::Other
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn normalizes_windows_path_keys_case_and_separator_insensitively() {
+        assert_eq!(
+            normalize_path_key(Path::new(r"c:/Users/Ori/note.md")),
+            normalize_path_key(Path::new(r"\\?\C:\users\ori\note.md"))
+        );
+        assert_eq!(
+            normalize_path_key(Path::new(r"C:\Users\Ori\")),
+            r"c:\users\ori"
         );
     }
 }

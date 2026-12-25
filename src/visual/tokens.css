@@ -18,6 +18,7 @@
   --radius-sm: 7px;
   --radius-md: 9px;
   --radius-tooltip: 10px;
+  --radius-codeblock: 12px;
   --radius-lg: 14px;
   --radius-xl: 18px;
   --radius-pill: 999px;
@@ -32,6 +33,12 @@
   /* 壳体固定尺寸 */
   --tabbar-height: 44px;
   --pathbar-height: 28px;
+
+  /* 跨主题共享的高对比前景与轻控件投影 */
+  --text-on-accent: #ffffff;
+  --toggle-knob: #ffffff;
+  --shadow-toggle-knob: 0 1px 3px rgba(0, 0, 0, 0.22);
+  --shadow-about-icon: 0 4px 10px rgba(0, 0, 0, 0.12);
 
   /* 两级动效节拍：默认标准（120ms / 180ms），可通过 data-motion 切为减弱 (0ms) 或灵动 */
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
@@ -83,10 +90,10 @@
   --diff-removed-surface: rgba(217, 56, 56, 0.085);
   --diff-added-surface: rgba(34, 154, 84, 0.09);
 
-  --search-match-surface: rgba(245, 190, 48, 0.28);
-  --search-match-active-surface: rgba(245, 158, 11, 0.56);
-  --search-match-active-ring: rgba(217, 119, 6, 0.45);
-  --search-empty-text: #c93b3b;
+  --find-match-surface: rgba(245, 190, 48, 0.28);
+  --find-match-active-surface: rgba(245, 158, 11, 0.56);
+  --find-match-active-ring: rgba(217, 119, 6, 0.45);
+  --find-empty-text: #c93b3b;
 
   --text-primary: #1d1d1f;
   --text-secondary: #515154;
@@ -108,6 +115,7 @@
     0 8px 20px rgba(0, 0, 0, 0.08),
     0 0 0 0.5px rgba(0, 0, 0, 0.08);
   --shadow-segment: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --shadow-tab-drag: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
 :root[data-theme="dark"] {
@@ -145,10 +153,10 @@
   --diff-removed-surface: rgba(240, 100, 100, 0.14);
   --diff-added-surface: rgba(82, 204, 128, 0.14);
 
-  --search-match-surface: rgba(245, 190, 48, 0.22);
-  --search-match-active-surface: rgba(245, 158, 11, 0.48);
-  --search-match-active-ring: rgba(251, 191, 36, 0.55);
-  --search-empty-text: #f07b7b;
+  --find-match-surface: rgba(245, 190, 48, 0.22);
+  --find-match-active-surface: rgba(245, 158, 11, 0.48);
+  --find-match-active-ring: rgba(251, 191, 36, 0.55);
+  --find-empty-text: #f07b7b;
 
   --text-primary: rgba(255, 255, 255, 0.92);
   --text-secondary: rgba(255, 255, 255, 0.68);
@@ -170,6 +178,8 @@
     0 10px 24px rgba(0, 0, 0, 0.36),
     0 0 0 0.5px rgba(255, 255, 255, 0.10);
   --shadow-segment: 0 1px 2px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+  --shadow-tab-drag: 0 2px 10px rgba(0, 0, 0, 0.28), inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+  --shadow-dialog-inset: inset 0 0.5px 0 rgba(255, 255, 255, 0.07);
 }
 
 :root[data-motion="lively"] {

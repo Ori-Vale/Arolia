@@ -28,6 +28,8 @@ export interface Messages {
   windowMaximizeTooltip: string;
   windowRestoreTooltip: string;
   windowCloseTooltip: string;
+  windowControlsAriaLabel: string;
+  statusBarAriaLabel: string;
   appMenuTooltip: string;
   menuNewTab: string;
   menuOpenFile: string;
@@ -55,11 +57,11 @@ export interface Messages {
   savedToast: string;
   copyPathTooltip: string;
   copiedPathToast: string;
-  revealInFinderTooltip: string;
+  revealInFileManagerTooltip: string;
   wordCountLabel: (count: number) => string;
   wordCountDetailTooltip: (cjk: number, latin: number) => string;
   dropOverlayHint: string;
-  settingsGroupAppearance: string;
+  settingsGroupGeneral: string;
   settingsGroupTypography: string;
   settingsGroupBottomBar: string;
   settingThemeLabel: string;
@@ -108,7 +110,7 @@ export interface Messages {
   resetTypographyBtn: string;
   settingPathBarLabel: string;
   settingCopyPathLabel: string;
-  settingRevealInFinderLabel: string;
+  settingRevealInFileManagerLabel: string;
   settingWordCountLabel: string;
   copyCode: string;
   copiedCode: string;
@@ -121,7 +123,6 @@ export interface Messages {
   externalDeletedNotice: string;
   externalViewDiffBtn: string;
   externalReloadBtn: string;
-  externalKeepCurrentBtn: string;
   externalSaveRestoreBtn: string;
   externalDismissBtn: string;
   conflictDiffTitle: (fileName: string) => string;
@@ -144,7 +145,7 @@ export interface Messages {
   replaceAllTooltip: string;
 }
 
-/// 将语言偏好解析为实际使用的双语键。
+/** 将语言偏好解析为实际使用的双语键。 */
 export function resolveLocale(pref: LanguagePreference): ResolvedLocale {
   if (pref === "zh_CN" || pref === "en") {
     return pref;
@@ -156,7 +157,7 @@ export function resolveLocale(pref: LanguagePreference): ResolvedLocale {
 const messagesCache = new Map<string, Messages>();
 const welcomeCache = new Map<string, string>();
 
-/// 按平台转换 macOS 专属快捷键符号与文件管理器称呼，避免非 macOS 界面漏出 `⌘` 或「访达」。
+/** 按平台转换 macOS 专属快捷键符号与文件管理器称呼，避免非 macOS 界面漏出 `⌘` 或「访达」。 */
 function adaptTextForPlatform(
   text: string,
   platform: DesktopPlatform,
@@ -166,19 +167,24 @@ function adaptTextForPlatform(
     return text;
   }
   let next = text
+    // 先转换查找与替换的 ⌥⌘F，与 Windows / Linux 菜单提示统一为 Ctrl+H
+    .replaceAll("⌥⌘F", "Ctrl+H")
     .replaceAll("⌥⌘", "Ctrl+Alt+")
     .replaceAll("⇧⌘", "Ctrl+Shift+")
     .replaceAll("⌘ + ", "Ctrl + ")
     .replaceAll("⌘↩", "Ctrl+Enter")
     .replaceAll("⇧↩", "Shift+Enter")
+    .replaceAll("↩", "Enter")
     .replace(/⌘([A-Za-z\\/,])/g, "Ctrl+$1")
     .replaceAll("⌘", "Ctrl");
 
   if (locale === "zh_CN") {
-    next = next.replaceAll(
-      "在访达中显示",
-      platform === "windows" ? "在资源管理器中显示" : "在文件管理器中显示"
-    );
+    next = next
+      .replaceAll(
+        "在访达中显示",
+        platform === "windows" ? "在资源管理器中显示" : "在文件管理器中显示"
+      )
+      .replaceAll("拷贝", "复制");
   } else {
     next = next.replaceAll(
       "Reveal in Finder",
@@ -188,7 +194,7 @@ function adaptTextForPlatform(
   return next;
 }
 
-/// 根据解析后的语言与运行平台返回完整文案表（按 `locale:platform` 缓存以保持引用稳定）。
+/** 根据解析后的语言与运行平台返回完整文案表（按 `locale:platform` 缓存以保持引用稳定）。 */
 export function getMessages(locale: ResolvedLocale): Messages {
   const platform = detectDesktopPlatform();
   const cacheKey = `${locale}:${platform}`;
@@ -211,7 +217,7 @@ export function getMessages(locale: ResolvedLocale): Messages {
   return result;
 }
 
-/// 返回与当前界面语言及运行平台对应的欢迎引导文档。
+/** 返回与当前界面语言及运行平台对应的欢迎引导文档。 */
 export function getWelcomeMarkdown(locale: ResolvedLocale): string {
   const platform = detectDesktopPlatform();
   const cacheKey = `${locale}:${platform}`;
@@ -225,7 +231,7 @@ export function getWelcomeMarkdown(locale: ResolvedLocale): string {
   return result;
 }
 
-/// 将底层文件或系统错误转换为用户友好的双语提示。
+/** 将底层文件或系统错误转换为用户友好的双语提示。 */
 export function formatErrorDetail(rawError: unknown, messages: Messages): string {
   const text = String(rawError ?? "").trim();
   const lower = text.toLowerCase();

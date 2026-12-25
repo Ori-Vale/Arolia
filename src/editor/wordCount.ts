@@ -18,12 +18,12 @@ const HTML_TAG_PATTERN = /<[^>]+>/g;
 const STANDALONE_UNDERSCORE_PATTERN = /(^|[^A-Za-z0-9])_+|_+([^A-Za-z0-9]|$)/g;
 const INLINE_MARKUP_PATTERN = /`([^`]*)`|[>#*~|\[\]()]/g;
 
-/// 仅匹配中日韩统一表意文字及扩展区间，不把中文全角标点误算为汉字。
+/** 仅匹配中日韩统一表意文字及扩展区间，不把中文全角标点误算为汉字。 */
 const CJK_CHAR_PATTERN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g;
-/// 把版本号 (2.6.0)、小数 (1.75)、文件名 (Reading_Sample.md) 与路径视为单个完整词。
+/** 把版本号 (2.6.0)、小数 (1.75)、文件名 (README.md) 与路径视为单个完整词。 */
 const LATIN_WORD_PATTERN = /[A-Za-z0-9]+(?:[.'’_/-][A-Za-z0-9]+)*/g;
 
-/// 统计 Markdown 文档中的中文字符数、英文/数字词数及总计。
+/** 统计 Markdown 文档中的中文字符数、英文/数字词数及总计。 */
 export function analyzeWordCount(markdown: string): WordCountStats {
   if (!markdown.trim()) {
     return { total: 0, cjk: 0, latin: 0 };

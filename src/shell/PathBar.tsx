@@ -1,7 +1,7 @@
 // ===============================================================================================
 // 底部静默路径与状态栏 (shell/PathBar)
 // ===============================================================================================
-// 职责：左侧只读展示当前文档磁盘路径；右侧按设置开关提供复制路径、访达定位与字数统计。
+// 职责：左侧只读展示当前文档磁盘路径；右侧按设置开关提供复制路径、文件管理器定位与字数统计。
 // 边界：左侧路径纯展示不导航，所有小工具均为可选且在草稿文档上自动隐藏路径操作。
 
 import { Fragment } from "react";
@@ -12,7 +12,7 @@ import { Tooltip } from "./Tooltip";
 export interface PathBarProps {
   showPath: boolean;
   showCopyPath: boolean;
-  showRevealInFinder: boolean;
+  showRevealInFileManager: boolean;
   showWordCount: boolean;
   filePath: string | null;
   segments: string[];
@@ -20,10 +20,10 @@ export interface PathBarProps {
   wordStats: WordCountStats;
   messages: Messages;
   onCopyPath: (path: string) => void;
-  onRevealInFinder: (path: string) => void;
+  onRevealInFileManager: (path: string) => void;
 }
 
-/// 贴近 macOS SF Symbols `doc.on.doc` 比例的圆润双页复制图标。
+/** 贴近 macOS SF Symbols `doc.on.doc` 比例的圆润双页复制图标。 */
 function CopyPathIcon() {
   return (
     <svg
@@ -43,7 +43,7 @@ function CopyPathIcon() {
   );
 }
 
-/// 贴近 macOS SF Symbols `folder` 比例的圆润文件夹图标。
+/** 贴近 macOS SF Symbols `folder` 比例的圆润文件夹图标。 */
 function RevealFolderIcon() {
   return (
     <svg
@@ -66,7 +66,7 @@ function RevealFolderIcon() {
 export function PathBar({
   showPath,
   showCopyPath,
-  showRevealInFinder,
+  showRevealInFileManager,
   showWordCount,
   filePath,
   segments,
@@ -74,11 +74,11 @@ export function PathBar({
   wordStats,
   messages,
   onCopyPath,
-  onRevealInFinder,
+  onRevealInFileManager,
 }: PathBarProps) {
   const hasRightTools =
     (showCopyPath && Boolean(filePath)) ||
-    (showRevealInFinder && Boolean(filePath)) ||
+    (showRevealInFileManager && Boolean(filePath)) ||
     showWordCount;
   const visible = showPath || hasRightTools;
 
@@ -87,7 +87,7 @@ export function PathBar({
       className="arolia-pathbar"
       data-visible={visible}
       aria-hidden={!visible}
-      aria-label="Document status bar"
+      aria-label={messages.statusBarAriaLabel}
     >
       <div className="arolia-pathbar-left">
         {showPath &&
@@ -127,13 +127,13 @@ export function PathBar({
             </Tooltip>
           )}
 
-          {showRevealInFinder && filePath && (
-            <Tooltip content={messages.revealInFinderTooltip} side="top">
+          {showRevealInFileManager && filePath && (
+            <Tooltip content={messages.revealInFileManagerTooltip} side="top">
               <button
                 type="button"
                 className="arolia-pathbar-action"
-                aria-label={messages.revealInFinderTooltip}
-                onClick={() => onRevealInFinder(filePath)}
+                aria-label={messages.revealInFileManagerTooltip}
+                onClick={() => onRevealInFileManager(filePath)}
               >
                 <RevealFolderIcon />
               </button>

@@ -4,7 +4,12 @@
 // 职责：提供简体中文的界面文案表与欢迎引导短文，是该语言全部用户可见内容的唯一来源。
 // 边界：纯文案数据，不做语言解析，也不包含任何界面或业务逻辑。
 
+import { MARKDOWN_EXTENSIONS } from "../bridge/files";
 import type { Messages } from "./composer";
+
+const SUPPORTED_EXTENSIONS_ZH = `${MARKDOWN_EXTENSIONS.slice(0, -1)
+  .map((ext) => `.${ext}`)
+  .join("、")} 或 .${MARKDOWN_EXTENSIONS[MARKDOWN_EXTENSIONS.length - 1]}`;
 
 export const zhCnMessages: Messages = {
   untitledTab: "未命名.md",
@@ -21,10 +26,12 @@ export const zhCnMessages: Messages = {
   closeLabel: "关闭",
   windowMinimizeTooltip: "最小化",
   windowMaximizeTooltip: "最大化",
-  windowRestoreTooltip: "向下还原",
+  windowRestoreTooltip: "还原窗口",
   windowCloseTooltip: "关闭",
+  windowControlsAriaLabel: "窗口控制",
+  statusBarAriaLabel: "文档状态栏",
   appMenuTooltip: "菜单",
-  menuNewTab: "新建标签页",
+  menuNewTab: "新建文档",
   menuOpenFile: "打开文件…",
   menuSave: "保存",
   menuSaveAs: "另存为…",
@@ -40,26 +47,26 @@ export const zhCnMessages: Messages = {
     multiple ? "保存对多个文档的更改？" : `保存对「${fileName}」的更改？`,
   unsavedConfirmMessage: (fileName, multiple = false) =>
     multiple
-      ? `${fileName} 有尚未保存的修改。如果不保存，这些更改将会丢失。`
+      ? `${fileName} 有尚未保存的更改。如果不保存，这些更改将会丢失。`
       : "如果不保存，你的更改将会丢失。",
   unsavedSaveBtn: "保存",
   unsavedDiscardBtn: "不保存",
   unsavedCancelBtn: "取消",
   readErrorPrefix: "无法打开文件：",
   saveErrorPrefix: "保存失败：",
-  errorUnsupportedFile: "仅支持打开 .md、.markdown、.mdown、.mkd 或 .mkdn 文件",
+  errorUnsupportedFile: `仅支持打开 ${SUPPORTED_EXTENSIONS_ZH} 文件`,
   errorFileNotFound: "文件已不存在或已被移动",
   errorPermissionDenied: "没有访问该文件的权限",
   errorUnopenedFile: "请通过「打开」菜单或拖入窗口来打开此文件",
   savedToast: "已保存",
-  copyPathTooltip: "复制文件路径",
-  copiedPathToast: "已复制路径",
-  revealInFinderTooltip: "在访达中显示",
+  copyPathTooltip: "拷贝文件路径",
+  copiedPathToast: "已拷贝路径",
+  revealInFileManagerTooltip: "在访达中显示",
   wordCountLabel: (count) => `共 ${count.toLocaleString()} 字`,
   wordCountDetailTooltip: (cjk, latin) =>
     `中文 ${cjk.toLocaleString()} 字 · 英文/数字 ${latin.toLocaleString()} 词`,
-  dropOverlayHint: "松开以打开 Markdown 文件",
-  settingsGroupAppearance: "通用",
+  dropOverlayHint: "拖放至此打开",
+  settingsGroupGeneral: "通用",
   settingsGroupTypography: "排版",
   settingsGroupBottomBar: "底部栏",
   settingThemeLabel: "外观",
@@ -90,7 +97,7 @@ export const zhCnMessages: Messages = {
   autoSaveDelay3s: "3 秒",
   autoSaveDelay5s: "5 秒",
   settingAutoSaveOnBlurLabel: "切换标签页或切出窗口时",
-  settingLineNumbersLabel: "源码模式显示行号",
+  settingLineNumbersLabel: "源码视图显示行号",
   settingFontFamilyLabel: "正文字体",
   fontFamilySans: "无衬线",
   fontFamilySerif: "衬线",
@@ -107,21 +114,20 @@ export const zhCnMessages: Messages = {
   lineWidthWideShort: "较宽",
   resetTypographyBtn: "恢复默认",
   settingPathBarLabel: "路径栏",
-  settingCopyPathLabel: "复制路径",
-  settingRevealInFinderLabel: "在访达中显示",
+  settingCopyPathLabel: "拷贝路径",
+  settingRevealInFileManagerLabel: "在访达中显示",
   settingWordCountLabel: "字数统计",
-  copyCode: "复制",
-  copiedCode: "已复制",
+  copyCode: "拷贝",
+  copiedCode: "已拷贝",
   plainTextLanguage: "纯文本",
   toggleWrapTooltip: "自动换行",
   decreaseTooltip: "减小",
   increaseTooltip: "增大",
-  editorPlaceholder: "开始写作，或直接输入 Markdown…",
+  editorPlaceholder: "开始书写…",
   externalModifiedNotice: "文件已被其他应用程序修改，当前标签页有未保存的内容",
   externalDeletedNotice: "原文件已被删除或移动，你仍可重新保存当前内容",
   externalViewDiffBtn: "查看差异",
   externalReloadBtn: "重新载入原文件",
-  externalKeepCurrentBtn: "忽略提醒",
   externalSaveRestoreBtn: "重新保存",
   externalDismissBtn: "忽略提醒",
   conflictDiffTitle: (fileName) => `「${fileName}」已被其他应用程序修改`,
@@ -144,14 +150,13 @@ export const zhCnMessages: Messages = {
   replaceAllTooltip: "替换全部 (⌘↩)",
 };
 
-/// 简体中文欢迎引导短文，供初始欢迎标签阅读与试写。
+/** 简体中文欢迎引导短文，供初始欢迎标签阅读与试写。 */
 export const zhCnWelcome = `# 欢迎使用 Arolia
 
-点击任意段落即可在**排版模式**下直接阅读与编辑，也可以点击右上角「源码」或按下 \`⌘/\` 随时切回 Markdown 原文。
+在这里可以轻松阅读与编辑本地 Markdown 文档。排版视图适合阅读和直接修改，源码视图适合编辑原文。
 
-- 按下 \`⌘O\` 打开磁盘上的 \`.md\` 文件，或直接把文件拖进窗口
-- 按下 \`⌘S\` 保存当前文档
-- 按下 \`⌘\\\` 展开或收起大纲浮层
-- 按下 \`⌥⌘P\` 显示或隐藏底部路径栏
-- 按住 \`⌘\` 点击链接打开网页或本地文档，也可在设置中改为直接点击
+- \`⌘O\` 打开文档，也可以将文件拖入窗口打开
+- \`⌘/\` 切换排版与源码视图
+- \`⌘S\` 保存；首次保存时需要选择文件名和位置
+- \`⌘\\\` 打开或关闭大纲
 `;

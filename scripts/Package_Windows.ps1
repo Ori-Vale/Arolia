@@ -2,7 +2,7 @@
 # Arolia Windows 打包发布脚本 (Package_Windows.ps1)
 # ===============================================================================================
 # 职责：构建 Tauri 2 x64 / ARM64 Release 版本，分别输出独立 Arolia.exe 与 NSIS 安装程序。
-# 边界：仅负责 Windows 打包流程；图标资产来自 src-tauri/icons/icon.ico。
+# 边界：仅负责 Windows 打包流程；主图标来自 src-tauri/icons/icon.ico，Markdown 文档图标由 src-tauri/build.rs 嵌入并经 scripts/Windows_Installer_Hooks.nsh 在 NSIS 安装时注册。
 
 <#
 .SYNOPSIS
@@ -128,7 +128,7 @@ elseif ($Architecture -notin @("x64", "arm64", "all")) {
 }
 
 # -----------------------------------------------------------------------------------------------
-# 路径、版本（以 src-tauri/tauri.conf.json 为唯一版本源）与目标架构
+# 路径、版本（以 src-tauri/Cargo.toml 为唯一版本源）与目标架构
 # -----------------------------------------------------------------------------------------------
 
 $ScriptDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -136,15 +136,19 @@ $ProjectRoot = Split-Path -Parent $ScriptDirectory
 $TauriDir = Join-Path $ProjectRoot "src-tauri"
 $BundleRoot = Join-Path $TauriDir "target/bundle"
 $WindowsBundleRoot = Join-Path $BundleRoot "Windows"
-$TauriConfigPath = Join-Path $TauriDir "tauri.conf.json"
+$CargoTomlPath = Join-Path $TauriDir "Cargo.toml"
 $LicensePath = Join-Path $ProjectRoot "LICENSE"
 $NoticesPath = Join-Path $ProjectRoot "THIRD_PARTY_NOTICES.md"
 
-$TauriConfig = Get-Content -LiteralPath $TauriConfigPath -Raw | ConvertFrom-Json
-$Version = [string]$TauriConfig.version
-if ([string]::IsNullOrWhiteSpace($Version)) {
-    throw "无法从 src-tauri/tauri.conf.json 读取版本号。"
+$CargoToml = Get-Content -LiteralPath $CargoTomlPath -Raw
+$VersionMatch = [regex]::Match(
+    $CargoToml,
+    '(?ms)^\[package\]\s*.*?^version\s*=\s*"([^"]+)"'
+)
+if (-not $VersionMatch.Success) {
+    throw "无法从 src-tauri/Cargo.toml 的 [package] 段读取版本号。"
 }
+$Version = $VersionMatch.Groups[1].Value
 
 $Targets = @(
     [pscustomobject]@{

@@ -9,7 +9,7 @@
 set -euo pipefail
 
 # -----------------------------------------------------------------------------------------------
-# 路径与版本（以 src-tauri/tauri.conf.json 为唯一版本源）
+# 路径与版本（以 src-tauri/Cargo.toml 为唯一版本源）
 # -----------------------------------------------------------------------------------------------
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,12 +20,19 @@ LINUX_BUNDLE_DIR="${BUNDLE_DIR}/Linux"
 BINARY_NAME="Arolia"
 
 VERSION="$(
-  python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])' \
-    "${TAURI_DIR}/tauri.conf.json"
+  awk '
+    /^\[package\]/ { in_pkg = 1; next }
+    /^\[/ { in_pkg = 0 }
+    in_pkg && /^version[[:space:]]*=/ {
+      gsub(/.*=[[:space:]]*"|".*/, "")
+      print
+      exit
+    }
+  ' "${TAURI_DIR}/Cargo.toml"
 )"
 
 if [[ -z "${VERSION}" ]]; then
-  echo "错误：无法从 src-tauri/tauri.conf.json 读取版本号" >&2
+  echo "错误：无法从 src-tauri/Cargo.toml 读取版本号" >&2
   exit 1
 fi
 
@@ -300,7 +307,6 @@ main() {
   require_tool npm "请确认 Node.js 20+ 与 npm 已加入 PATH。"
   require_tool cargo "请确认 Rust 工具链已加入 PATH。"
   require_tool rustup "请确认 rustup 已安装并加入 PATH。"
-  require_tool python3 "请确认 python3 已安装。"
 
   package_arch "${arch}" "${formats}" "${bin_only}"
 

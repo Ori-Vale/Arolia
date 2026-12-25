@@ -1,7 +1,7 @@
 // ===============================================================================================
 // YAML Frontmatter 无损拆分与回拼 (editor/frontmatter)
 // ===============================================================================================
-// 职责：识别文档最开头的 `--- ... ---` YAML 元数据头，并在排版模式编辑正文时一字不差地保留或回拼。
+// 职责：识别文档最开头的 `--- ... ---` YAML 元数据头，并在排版视图编辑正文时一字不差地保留或回拼。
 // 边界：只做纯文本头部边界切分，不解析或校验 YAML 内部键值结构。
 
 export interface FrontmatterParts {
@@ -27,9 +27,11 @@ const FRONTMATTER_NON_EMPTY_PATTERN =
   /^---[ \t]*(\r?\n)([\s\S]*?)(\r?\n)---[ \t]*(\r?\n|$)/;
 const FRONTMATTER_EMPTY_PATTERN = /^---[ \t]*(\r?\n)---[ \t]*(\r?\n|$)/;
 
-/// 从 Markdown 原文开头拆分出可选的 YAML Frontmatter 元数据头。
-///
-/// 未检测到合法头部时，`hasFrontmatter` 为 `false` 且 `body` 等于原始全文。
+/**
+ * 从 Markdown 原文开头拆分出可选的 YAML Frontmatter 元数据头。
+ *
+ * 未检测到合法头部时，`hasFrontmatter` 为 `false` 且 `body` 等于原始全文。
+ */
 export function splitFrontmatter(markdown: string): FrontmatterParts {
   const emptyMatch = markdown.match(FRONTMATTER_EMPTY_PATTERN);
   if (emptyMatch) {
@@ -67,9 +69,11 @@ export function splitFrontmatter(markdown: string): FrontmatterParts {
   };
 }
 
-/// 将排版编辑器产出的 Markdown 正文与 YAML Frontmatter 回拼为完整文档。
-///
-/// 若用户未编辑元数据区，直接沿用 `originalRawPrefix`，确保原始缩进、空格与换行符零损耗。
+/**
+ * 将排版编辑器产出的 Markdown 正文与 YAML Frontmatter 回拼为完整文档。
+ *
+ * 若用户未编辑元数据区，直接沿用 `originalRawPrefix`，确保原始缩进、空格与换行符零损耗。
+ */
 export function joinFrontmatter(state: FrontmatterJoinState, body: string): string {
   if (!state.hasFrontmatter) {
     return body;
@@ -85,7 +89,7 @@ export function joinFrontmatter(state: FrontmatterJoinState, body: string): stri
   return `---${eol}${state.yamlBody}${eol}---${closingBreak}${body}`;
 }
 
-/// 返回大纲扫描应跳过的 Frontmatter 行数（无 Frontmatter 时返回 0）。
+/** 返回大纲扫描应跳过的 Frontmatter 行数（无 Frontmatter 时返回 0）。 */
 export function countFrontmatterLines(lines: readonly string[]): number {
   if (lines.length < 2 || !/^---[ \t]*$/.test(lines[0])) {
     return 0;

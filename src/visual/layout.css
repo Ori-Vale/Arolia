@@ -44,11 +44,20 @@
   padding: 0 8px 0 10px;
 }
 
-.arolia-tabs-scroll {
+.arolia-tabs-area {
   display: flex;
   align-items: center;
   gap: 4px;
   flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+.arolia-tabs-scroll {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
   min-width: 0;
   height: 100%;
   overflow-x: auto;
@@ -59,8 +68,36 @@
   display: none;
 }
 
+/* 标签超出顶栏宽度时在可滚动侧施加轻渐隐提示，兼容半透明磨砂底色 */
+.arolia-tabs-scroll[data-overflow-left="true"]:not([data-overflow-right="true"]) {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 100%);
+}
+
+.arolia-tabs-scroll[data-overflow-right="true"]:not([data-overflow-left="true"]) {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+}
+
+.arolia-tabs-scroll[data-overflow-left="true"][data-overflow-right="true"] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 18px,
+    #000 calc(100% - 18px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 18px,
+    #000 calc(100% - 18px),
+    transparent 100%
+  );
+}
+
 .arolia-drag-spacer {
-  flex: 1;
+  flex: 1 0 24px;
   min-width: 24px;
   height: 100%;
 }
@@ -70,6 +107,8 @@
   align-items: center;
   gap: 6px;
   height: 28px;
+  /* 铺满顶栏后允许温和压缩至 120px，避免标题被挤碎；仍装不下时交由容器横向滚动 */
+  min-width: 120px;
   max-width: 210px;
   padding: 0 7px 0 11px;
   border: none;
@@ -79,7 +118,7 @@
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-  flex-shrink: 0;
+  flex: 0 1 auto;
   user-select: none;
   -webkit-user-select: none;
   transform-origin: left center;
@@ -99,6 +138,7 @@
 }
 
 .arolia-tab-pill[data-closing="true"] {
+  min-width: 0;
   pointer-events: none;
   overflow: hidden;
   animation: arolia-tab-out var(--motion-micro) forwards;
@@ -124,20 +164,16 @@
   z-index: 3;
   background: var(--surface-tab-active);
   color: var(--text-primary);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-tab-drag);
   cursor: grabbing;
   transition:
     background var(--motion-micro),
     color var(--motion-micro);
 }
 
-:root[data-theme="dark"] .arolia-tab-pill[data-dragging="true"] {
-  box-shadow:
-    0 2px 10px rgba(0, 0, 0, 0.28),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
-}
-
 .arolia-tab-title {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -167,6 +203,7 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  flex-shrink: 0;
   opacity: 0.45;
   transition:
     background var(--motion-micro),
@@ -281,13 +318,13 @@
 
 .arolia-window-btn-close:hover {
   background: var(--window-close-hover);
-  color: #ffffff;
+  color: var(--text-on-accent);
 }
 
 .arolia-window-btn-close:active {
   transform: scale(0.95);
   background: var(--window-close-active);
-  color: #ffffff;
+  color: var(--text-on-accent);
 }
 
 /* ---------------------------------------------------------------------------------------------
@@ -343,9 +380,9 @@
   transition: padding-right var(--motion-panel-ease);
 }
 
-/* 大纲展开时正文始终让位（任何窗口宽度），大纲宽 252px + 边距 */
+/* 大纲展开时正文始终让位（任何窗口宽度），大纲宽 252px + 边距；源码视图加在内部 .cm-scroller 上以保持滚动条贴齐窗口右缘 */
 .arolia-workspace[data-outline-open="true"] .arolia-scroll-viewport,
-.arolia-workspace[data-outline-open="true"] .arolia-source-host {
+.arolia-workspace[data-outline-open="true"] .arolia-source-host .cm-scroller {
   padding-right: 274px;
 }
 
