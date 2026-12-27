@@ -22,6 +22,22 @@ Arolia is a lightweight, low-noise local Markdown reader and editor that brings 
 
 ***
 
+## Why Arolia
+
+**Reading and editing Markdown shouldn't require a full development environment.**
+
+Today, whether it's project docs, everyday notes, or text written alongside AI, Markdown is lightweight and versatile—used far beyond coding alone. Yet the usual tools rarely feel quite right for simply opening a file:
+
+- **IDEs and plugins:** Built for writing code, they feel too heavy for a plain document, and editing and previewing rarely feel cohesive.
+- **Knowledge-base apps:** Great for organizing long-term archives, yet they usually ask for a vault or workspace setup just to read a single file.
+- **Other standalone editors:** Some lean heavily toward either editing or previewing, while others are paid or limited to a single platform.
+
+So Arolia was created to bring Markdown back to its purest essentials: free, open-source, lightweight, and cross-platform. Open any local file directly—no vault, no distracting sidebar—switch smoothly between Typeset and Source, and simply read, edit, and save.
+
+*Read and write, naturally.*
+
+***
+
 ## Features
 
 - **Single-Row Top Bar & Tabs:** All three platforms share a single-row native-feeling top bar containing only tabs, the view switcher, outline toggle, and settings button. Open, create, close, and reorder tabs by dragging; unsaved documents show a subtle dot, and overflowing tabs narrow gently with horizontal wheel scrolling.
