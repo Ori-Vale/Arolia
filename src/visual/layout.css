@@ -380,10 +380,18 @@
   transition: padding-right var(--motion-panel-ease);
 }
 
-/* 大纲展开时正文始终让位（任何窗口宽度），大纲宽 252px + 边距；源码视图加在内部 .cm-scroller 上以保持滚动条贴齐窗口右缘 */
-.arolia-workspace[data-outline-open="true"] .arolia-scroll-viewport,
-.arolia-workspace[data-outline-open="true"] .arolia-source-host .cm-scroller {
+/* 大纲展开时正文始终让位（任何窗口宽度），大纲宽 252px + 边距；源码视图通过 --cm-pad-right 作用在内部 .cm-scroller 上，避免被 CodeMirror 主题的 padding 覆盖且保持滚动条贴齐窗口右缘 */
+.arolia-workspace[data-outline-open="true"] .arolia-scroll-viewport {
   padding-right: 274px;
+}
+
+.arolia-workspace[data-outline-open="true"] .arolia-source-host .cm-scroller {
+  --cm-pad-right: 274px;
+}
+
+/* 展开大纲且开启行号时，右侧在 274px 基础上同步补偿行号槽额外占用的 32px，保持与排版模式左起点 0px 对齐 */
+.arolia-workspace[data-outline-open="true"] .arolia-source-host .cm-scroller:has(.cm-gutters) {
+  --cm-pad-right: 306px;
 }
 
 /* macOS 沿用系统原生悬浮滚动条（滚动显现、静止渐隐）；仅非 macOS 定制细圆角无箭头滚动条 */
