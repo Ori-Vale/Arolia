@@ -5,7 +5,7 @@
 // 边界：纯文案数据，不做语言解析，也不包含任何界面或业务逻辑。
 
 import { MARKDOWN_EXTENSIONS } from "../bridge/files";
-import type { Messages } from "./composer";
+import type { Messages, PlatformTermReplacements } from "./composer";
 
 const SUPPORTED_EXTENSIONS_EN = `${MARKDOWN_EXTENSIONS.slice(0, -1)
   .map((ext) => `.${ext}`)
@@ -149,6 +149,12 @@ export const enMessages: Messages = {
   replaceAllBtn: "All",
   replaceOneTooltip: "Replace current (↩)",
   replaceAllTooltip: "Replace all (⌘↩)",
+};
+
+/** Platform-specific English terminology replacements relative to the macOS baseline. */
+export const enPlatformTerms: PlatformTermReplacements = {
+  windows: [["Reveal in Finder", "Reveal in File Explorer"]],
+  linux: [["Reveal in Finder", "Show in File Manager"]],
 };
 
 /** English 欢迎引导短文，供初始欢迎标签阅读与试写。 */

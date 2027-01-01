@@ -307,26 +307,50 @@
 /* 安全渲染的内嵌 HTML（README 顶部居中 Logo、徽章等） */
 .arolia-html-node {
   cursor: default;
+  /* 阻断 .ProseMirror 的 pre-wrap，防止 HTML 源码里的换行符被渲染成多余空行 */
+  white-space: normal;
+}
+
+/* 块级内嵌 HTML 由外层编辑段落统一承载块间距；使用纵向 flex 消除 ProseMirror 尾随占位分隔符撑开的隐藏空行 */
+.arolia-typeset-host .ProseMirror p:has(> .arolia-html-node[data-block="true"]) {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 1.4em;
 }
 
 .arolia-html-node[data-block="true"] {
   display: block;
   width: 100%;
-  margin: 0.75em 0;
+  margin: 0;
 }
 
-.arolia-html-node img {
+.arolia-typeset-host .ProseMirror .arolia-html-node[data-block="true"] > :first-child {
+  margin-top: 0;
+}
+
+.arolia-typeset-host .ProseMirror .arolia-html-node[data-block="true"] > :last-child {
+  margin-bottom: 0;
+}
+
+/* 内嵌 HTML 图片（徽章、Logo 等）保留原始边角，不继承正文配图圆角 */
+.arolia-typeset-host .ProseMirror .arolia-html-node img {
   max-width: 100%;
   vertical-align: middle;
+  border-radius: 0;
 }
 
+/* 居中文字段落沿用普通文本基线，避免中英文混排链接错位；仅含图片/徽章的居中段落启用弹性布局换行与间距 */
 .arolia-html-node p[align="center"] {
+  text-align: center;
+  margin: 0.6em 0;
+}
+
+.arolia-html-node p[align="center"]:has(img) {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
   gap: 6px;
-  margin: 0.6em 0;
 }
 
 .arolia-html-node h1[align="center"],

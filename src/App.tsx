@@ -65,7 +65,7 @@ import { useFindReplace } from "./state/useFindReplace";
 import { useReadingPositions } from "./state/useReadingPositions";
 import { AboutDialog } from "./shell/AboutDialog";
 import { OutlinePopover } from "./shell/OutlinePopover";
-import { PathBar } from "./shell/PathBar";
+import { BottomBar } from "./shell/BottomBar";
 import { SettingsDialog } from "./shell/SettingsDialog";
 import { TabBar, type EditMode } from "./shell/TabBar";
 import { ConflictDiffDialog } from "./shell/ConflictDiffDialog";
@@ -2063,7 +2063,7 @@ export function App() {
         )}
       </main>
 
-      <PathBar
+      <BottomBar
         showPath={settings.showPathBar}
         showCopyPath={settings.showCopyPath}
         showRevealInFileManager={settings.showRevealInFileManager}

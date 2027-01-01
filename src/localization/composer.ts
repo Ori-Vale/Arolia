@@ -5,11 +5,17 @@
 // 边界：只负责装配与语言解析，具体文案内容分别放在 zh_CN.ts 与 en.ts，业务组件不在此文件之外硬编码自然语言文案。
 
 import { detectDesktopPlatform, type DesktopPlatform } from "../bridge/platform";
-import { enMessages, enWelcome } from "./en";
-import { zhCnMessages, zhCnWelcome } from "./zh_CN";
+import { enMessages, enPlatformTerms, enWelcome } from "./en";
+import { zhCnMessages, zhCnPlatformTerms, zhCnWelcome } from "./zh_CN";
 
 export type LanguagePreference = "follow_system" | "zh_CN" | "en";
 export type ResolvedLocale = "zh_CN" | "en";
+
+/** 非 macOS 平台相对于 macOS 基准文案的术语替换表。 */
+export type PlatformTermReplacements = Record<
+  Exclude<DesktopPlatform, "macos">,
+  ReadonlyArray<readonly [string, string]>
+>;
 
 export interface Messages {
   untitledTab: string;
@@ -178,18 +184,9 @@ function adaptTextForPlatform(
     .replace(/⌘([A-Za-z\\/,])/g, "Ctrl+$1")
     .replaceAll("⌘", "Ctrl");
 
-  if (locale === "zh_CN") {
-    next = next
-      .replaceAll(
-        "在访达中显示",
-        platform === "windows" ? "在资源管理器中显示" : "在文件管理器中显示"
-      )
-      .replaceAll("拷贝", "复制");
-  } else {
-    next = next.replaceAll(
-      "Reveal in Finder",
-      platform === "windows" ? "Reveal in File Explorer" : "Show in File Manager"
-    );
+  const replacements = (locale === "zh_CN" ? zhCnPlatformTerms : enPlatformTerms)[platform];
+  for (const [from, to] of replacements) {
+    next = next.replaceAll(from, to);
   }
   return next;
 }

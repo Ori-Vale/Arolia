@@ -5,7 +5,7 @@
 <h1 align="center">Arolia</h1>
 
 <p align="center">
-  <a href="https://github.com/Ori-Vale/Arolia/releases"><img src="https://img.shields.io/badge/release-1.0.0-0066cc?style=flat-square" alt="Latest release"></a>
+  <a href="https://github.com/Ori-Vale/Arolia/releases"><img src="https://img.shields.io/github/v/release/Ori-Vale/Arolia?display_name=release&style=flat-square&color=0066cc" alt="Latest release"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-838da8?style=flat-square" alt="License Apache-2.0"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-5c9e82?style=flat-square" alt="macOS, Windows, and Linux">
   <a href="https://tauri.app"><img src="https://img.shields.io/badge/built%20with-Tauri%202-24C8DB?style=flat-square" alt="Built with Tauri 2"></a>
@@ -32,7 +32,7 @@ Today, whether it's project docs, everyday notes, or text written alongside AI, 
 - **Knowledge-base apps:** Great for organizing long-term archives, yet they usually ask for a vault or workspace setup just to read a single file.
 - **Other standalone editors:** Some lean heavily toward either editing or previewing, while others are paid or limited to a single platform.
 
-So Arolia was created to bring Markdown back to its purest essentials: free, open-source, lightweight, and cross-platform. Open any local file directly—no vault, no distracting sidebar—switch smoothly between Typeset and Source, and simply read, edit, and save.
+So Arolia was created to bring Markdown back to its purest essentials: as light and quiet as a built-in system text app, free, open-source, and cross-platform. Open any local file directly—no vault, no distracting sidebar—switch smoothly between Typeset and Source, and simply read, edit, and save.
 
 *Read and write, naturally.*
 
@@ -48,9 +48,9 @@ So Arolia was created to bring Markdown back to its purest essentials: free, ope
 - **Find & Replace:** A floating find-and-replace bar shared across views with match case, replace current / replace all, and automatic selection prefill.
 - **Outline:** Expand on demand while shifting the content cleanly out of the way, highlighting the active section as you read.
 - **Local Files & Auto-Save:**
-  - Supports file associations for `.md`, `.markdown`, `.mdown`, `.mkd`, and `.mkdn` (double-clicking, Open With, or dragging into the window all open in the current window).
+  - Supports `.md`, `.markdown`, `.mdown`, `.mkd`, and `.mkdn` files (double-clicking, Open With, or dragging into the window all open in the current window).
   - Restores previously open tabs on launch, remembers reading positions, and offers optional auto-save after idle or when switching away from the active tab.
-- **External Change Handling:**
+- **File Change Handling:**
   - When a file is modified by another app, clean tabs refresh automatically; tabs with unsaved changes show a subtle notice with a line-by-line diff view.
   - If the original file is deleted or moved, Arolia keeps your current content and prompts you to save it again.
 
@@ -63,7 +63,7 @@ Arolia is designed to stay quiet and uncluttered, with generous breathing room a
 - **Appearance & Typography:** Light, dark, and follow-system themes; English and Simplified Chinese UI; live adjustments for body font, size, line height, letter spacing, and reading width.
 - **Three-Tier Motion:** Choose between **Reduced**, **Standard**, and **Lively** (following the system setting by default) with unified timing across tab transitions, dialogs, find bar, and outline—crisp when you want speed, softly elastic when you want warmth.
 - **Quiet, Thoughtful Feedback:** Theme transitions, alert banners, expanding setting groups, horizontal tab fade hints, and platform-native menus, scrollbars, and terminology all aim to feel natural without interrupting reading.
-- **Optional Bottom Bar:** File path, copy path, reveal in file manager, and word count can each be toggled independently; turning them all off hides the bottom bar automatically.
+- **Optional Bottom Bar:** File path, copy path, reveal in file manager, and word count (hover for a Chinese/English breakdown) can each be toggled independently; turning them all off hides the bottom bar automatically.
 
 ![Arolia Dark Source View](assets/screenshots/Screenshots_02.png)
 
@@ -125,6 +125,20 @@ Platform packaging scripts build for the host architecture by default (pass `--h
 .\scripts\Package_Windows.ps1       # Output to src-tauri/target/bundle/Windows/
 ./scripts/Package_Linux.sh          # Output to src-tauri/target/bundle/Linux/
 ```
+
+Interactively clean build caches, packaged artifacts, and dependencies (add `--dry-run` to preview only):
+
+```bash
+./scripts/Cleanup_Workspace.sh      # macOS / Linux
+.\scripts\Cleanup_Workspace.ps1     # Windows
+```
+
+Main directories:
+
+- `src/` — UI and editors (Typeset / Source views, tab bar, dialogs, styles, and motion)
+- `src-tauri/` — Rust desktop core (native window, system menus, local file I/O, and configuration)
+- `scripts/` — Cross-platform packaging and workspace cleanup scripts
+- `assets/` — Icon sources and showcase screenshots
 
 ***
 

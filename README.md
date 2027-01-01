@@ -5,7 +5,7 @@
 <h1 align="center">Arolia</h1>
 
 <p align="center">
-  <a href="https://github.com/Ori-Vale/Arolia/releases"><img src="https://img.shields.io/badge/release-1.0.0-0066cc?style=flat-square" alt="最新版本"></a>
+  <a href="https://github.com/Ori-Vale/Arolia/releases"><img src="https://img.shields.io/github/v/release/Ori-Vale/Arolia?display_name=release&style=flat-square&color=0066cc" alt="最新版本"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-838da8?style=flat-square" alt="许可证 Apache-2.0"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-5c9e82?style=flat-square" alt="支持 macOS、Windows 和 Linux">
   <a href="https://tauri.app"><img src="https://img.shields.io/badge/built%20with-Tauri%202-24C8DB?style=flat-square" alt="使用 Tauri 2 构建"></a>
@@ -32,7 +32,7 @@ Arolia 是一款轻量、低噪的本地 Markdown 阅读与编辑器，将安静
 - **知识库与笔记软件：** 适合长期整理资料，但通常需要先建库或导入目录；只是随手打开一个文件，反而多了不少负担。
 - **其他独立编辑器：** 有的偏重编辑或预览其中一端，有的需要付费或只支持单一平台。
 
-于是 Arolia 诞生了，它想做的正是把这件事收回到一种最纯粹的状态：开源免费、轻量低噪，支持多平台。直接打开本地文件，不建私有库，也不设多余的侧边栏；在排版与源码视图之间随时切换，安心读完、改完、保存。
+于是 Arolia 诞生了，它想做的正是把这件事收回到一种最纯粹的状态：像系统自带的文本应用一样轻量低噪，且开源免费、支持多平台。直接打开本地文件，不建私有库，也不设多余的侧边栏；在排版与源码视图之间随时切换，安心读完、改完、保存。
 
 *Read and write, naturally.*
 
@@ -48,10 +48,10 @@ Arolia 是一款轻量、低噪的本地 Markdown 阅读与编辑器，将安静
 - **查找与替换：** 支持跨视图悬浮查找替换条（区分大小写、单处 / 全部替换、选中文本自动带入）。
 - **大纲：** 大纲按需展开并同步让位正文，阅读时自动高亮当前章节。
 - **本地读写与自动保存：**
-  - 支持 `.md` / `.markdown` / `.mdown` / `.mkd` / `.mkdn` 后缀的文件关联（双击、打开方式或拖入窗口，均在当前窗口打开）。
+  - 支持 `.md` / `.markdown` / `.mdown` / `.mkd` / `.mkdn` 后缀的文件（双击、打开方式或拖入窗口，均在当前窗口打开）。
   - 支持启动时恢复上次打开的标签页、阅读进度记忆与自动保存（停止编辑或切出当前标签页时）。
-- **外部变动处理：** 
-  - 当文件被其他应用程序改动时，若未在 Arolia 中修改则会自动刷新外部修改的内容；若 Arolia 中存在未保存的更改，则会给出提醒并支持逐行对比差异。
+- **原文件变动处理：**
+  - 当文件被其他应用程序改动时，若未在 Arolia 中修改则会自动刷新最新内容；若 Arolia 中存在未保存的更改，则会给出提醒并支持逐行对比差异。
   - 若原文件被删除或移动，则仍会在 Arolia 中保留当前内容并提示重新保存。
 
 ***
@@ -63,7 +63,7 @@ Arolia 的界面低噪克制、留白宽裕，从圆角、色彩到控件层级�
 - **外观与排版：** 支持浅色、深色与跟随系统外观，提供简体中文 / English 双语界面；正文字体、字号、行高、字间距与栏宽均可实时调节。
 - **三档动态效果：** 提供「减弱 / 标准 / 灵动」三档动效（默认跟随系统），以全局统一的节拍覆盖标签开合、弹窗进出、查找条与大纲收展等交互。喜欢干脆利落可以选择「减弱」或「标准」，喜欢柔和弹性可以选择「灵动」。
 - **细微处的克制反馈：** 浅深色切换、提醒横幅与设置子项收展、标签栏溢出边缘渐隐，以及各平台原生的菜单、滚动条与术语习惯，都尽量做到自然顺手、不打断阅读。
-- **按需显示的底部栏：** 底部栏里的文件路径、复制路径、在文件管理器中显示与字数统计均可逐项开关，全部关闭后底部栏会自动收起。
+- **按需显示的底部栏：** 底部栏里的文件路径、复制路径、在文件管理器中显示与字数统计（悬停可查看中英明细）均可逐项开关，全部关闭后底部栏会自动收起。
 
 ![Arolia 深色源码视图](assets/screenshots/Screenshots_02.png)
 
@@ -125,6 +125,20 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
 .\scripts\Package_Windows.ps1       # 输出至 src-tauri/target/bundle/Windows/
 ./scripts/Package_Linux.sh          # 输出至 src-tauri/target/bundle/Linux/
 ```
+
+交互式清理构建缓存、打包成品和依赖（加 `--dry-run` 仅预览）：
+
+```bash
+./scripts/Cleanup_Workspace.sh      # macOS / Linux
+.\scripts\Cleanup_Workspace.ps1     # Windows
+```
+
+主要目录：
+
+- `src/` — 界面与编辑器（排版 / 源码视图、标签栏、弹窗、样式与动效）
+- `src-tauri/` — Rust 桌面核心（原生窗口、系统菜单、本地文件读写与配置）
+- `scripts/` — 三平台打包与工作区清理脚本
+- `assets/` — 图标原稿与展示截图
 
 ***
 

@@ -5,7 +5,7 @@
 // 边界：纯文案数据，不做语言解析，也不包含任何界面或业务逻辑。
 
 import { MARKDOWN_EXTENSIONS } from "../bridge/files";
-import type { Messages } from "./composer";
+import type { Messages, PlatformTermReplacements } from "./composer";
 
 const SUPPORTED_EXTENSIONS_ZH = `${MARKDOWN_EXTENSIONS.slice(0, -1)
   .map((ext) => `.${ext}`)
@@ -148,6 +148,18 @@ export const zhCnMessages: Messages = {
   replaceAllBtn: "全部",
   replaceOneTooltip: "替换当前 (↩)",
   replaceAllTooltip: "替换全部 (⌘↩)",
+};
+
+/** 非 macOS 平台相对于 macOS 基准文案的简体中文术语替换表。 */
+export const zhCnPlatformTerms: PlatformTermReplacements = {
+  windows: [
+    ["在访达中显示", "在资源管理器中显示"],
+    ["拷贝", "复制"],
+  ],
+  linux: [
+    ["在访达中显示", "在文件管理器中显示"],
+    ["拷贝", "复制"],
+  ],
 };
 
 /** 简体中文欢迎引导短文，供初始欢迎标签阅读与试写。 */

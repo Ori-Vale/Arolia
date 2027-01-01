@@ -1,7 +1,7 @@
 // ===============================================================================================
-// 底部静默路径与状态栏 (shell/PathBar)
+// 底部静默栏 (shell/BottomBar)
 // ===============================================================================================
-// 职责：左侧只读展示当前文档磁盘路径；右侧按设置开关提供复制路径、文件管理器定位与字数统计。
+// 职责：左侧只读展示当前文档本地路径；右侧按设置开关提供复制路径、文件管理器定位与字数统计。
 // 边界：左侧路径纯展示不导航，所有小工具均为可选且在草稿文档上自动隐藏路径操作。
 
 import { Fragment } from "react";
@@ -9,7 +9,7 @@ import type { WordCountStats } from "../editor/wordCount";
 import type { Messages } from "../localization/composer";
 import { Tooltip } from "./Tooltip";
 
-export interface PathBarProps {
+export interface BottomBarProps {
   showPath: boolean;
   showCopyPath: boolean;
   showRevealInFileManager: boolean;
@@ -63,7 +63,7 @@ function RevealFolderIcon() {
   );
 }
 
-export function PathBar({
+export function BottomBar({
   showPath,
   showCopyPath,
   showRevealInFileManager,
@@ -75,7 +75,7 @@ export function PathBar({
   messages,
   onCopyPath,
   onRevealInFileManager,
-}: PathBarProps) {
+}: BottomBarProps) {
   const hasRightTools =
     (showCopyPath && Boolean(filePath)) ||
     (showRevealInFileManager && Boolean(filePath)) ||
