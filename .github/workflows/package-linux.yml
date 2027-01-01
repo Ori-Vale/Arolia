@@ -62,6 +62,7 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: "src-tauri -> target"
+          key: ${{ matrix.runner }}
 
       - name: 安装前端依赖
         run: npm ci
